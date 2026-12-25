@@ -28,6 +28,11 @@
   --rte-focus: #8ab4f8;
 }
 
+.rte-editor--dark .rte-dialog {
+  color: var(--rte-text);
+  background: var(--rte-surface);
+}
+
 .rte-toolbar {
   position: relative;
   z-index: 1;
@@ -152,6 +157,201 @@
   padding: 0 7px;
   font-size: 13px;
   font-weight: 650;
+}
+
+.rte-toolbar__button--element svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.rte-toolbar__button--symbol {
+  width: 34px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.rte-toolbar__insert-picker {
+  position: relative;
+  display: inline-flex;
+}
+
+.rte-insert-picker {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(5, 36px);
+  gap: 3px;
+  width: max-content;
+  max-width: min(230px, calc(100vw - 24px));
+  padding: 8px;
+  background: var(--rte-surface);
+  border: 1px solid var(--rte-border);
+  border-radius: 9px;
+  box-shadow: 0 4px 16px rgb(60 64 67 / 24%);
+}
+
+.rte-insert-picker__item {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--rte-text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.rte-insert-picker__item:hover,
+.rte-insert-picker__item:focus-visible {
+  background: color-mix(in srgb, var(--rte-focus) 12%, transparent);
+  outline: none;
+}
+
+.rte-insert-picker__item--character {
+  font-size: 19px;
+}
+
+.rte-insert-picker__item--emoji {
+  font-size: 21px;
+}
+
+.rte-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(32 33 36 / 40%);
+}
+
+.rte-dialog {
+  display: grid;
+  gap: 14px;
+  width: min(420px, 100%);
+  max-height: min(90vh, 760px);
+  overflow: auto;
+  padding: 22px;
+  color: #202124;
+  background: #fff;
+  border: 1px solid var(--rte-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgb(32 33 36 / 28%);
+}
+
+.rte-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.rte-dialog > label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.rte-dialog input:not([type='checkbox']),
+.rte-dialog select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  color: inherit;
+  background: var(--rte-surface);
+  border: 1px solid var(--rte-border);
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.rte-dialog input:focus-visible,
+.rte-dialog select:focus-visible,
+.rte-dialog button:focus-visible {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 1px;
+}
+
+.rte-dialog small {
+  color: var(--rte-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.rte-dialog__checkbox {
+  display: flex !important;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px !important;
+}
+
+.rte-dialog__checkbox input {
+  margin: 0;
+}
+
+.rte-dialog__error {
+  margin: 0;
+  color: #b3261e;
+  font-size: 13px;
+}
+
+.rte-dialog__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.rte-dialog__actions span {
+  flex: 1;
+}
+
+.rte-dialog__actions button {
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--rte-focus);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rte-dialog__actions button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--rte-focus) 10%, transparent);
+}
+
+.rte-dialog__actions button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.rte-dialog__actions .rte-dialog__primary {
+  color: #fff;
+  background: #1a73e8;
+}
+
+.rte-dialog__actions .rte-dialog__primary:hover:not(:disabled) {
+  background: #1765cc;
+}
+
+.rte-dialog__actions .rte-dialog__remove {
+  margin-right: auto;
+  padding-left: 0;
+  color: #b3261e;
 }
 
 .rte-toolbar__select {
@@ -319,6 +519,55 @@
   outline: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.rte-prosemirror table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.rte-prosemirror img {
+  max-width: 100%;
+  height: auto;
+}
+
+.rte-prosemirror td,
+.rte-prosemirror th {
+  box-sizing: border-box;
+  position: relative;
+}
+
+.rte-prosemirror .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: -2px;
+  z-index: 2;
+  width: 4px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.rte-prosemirror .column-resize-dragging .column-resize-handle {
+  background: color-mix(in srgb, var(--rte-focus) 40%, transparent);
+}
+
+.rte-prosemirror.resize-cursor,
+.rte-prosemirror .column-resize-dragging {
+  cursor: col-resize;
+}
+
+.rte-prosemirror.rte-table-row-resize-cursor,
+.rte-prosemirror tr.rte-table-row-resize-hover,
+.rte-prosemirror tr.rte-table-row-resize-active {
+  cursor: row-resize;
+}
+
+.rte-prosemirror tr.rte-table-row-resize-hover > td,
+.rte-prosemirror tr.rte-table-row-resize-hover > th,
+.rte-prosemirror tr.rte-table-row-resize-active > td,
+.rte-prosemirror tr.rte-table-row-resize-active > th {
+  border-bottom-color: var(--rte-focus) !important;
 }
 
 .rte-prosemirror p {

@@ -49,6 +49,7 @@ export interface EditorLabels {
   insertImage: string;
   imageSettings: string;
   insertTable: string;
+  insertNestedTable: string;
   tableActions: string;
   tableAddRowBefore: string;
   tableAddRowAfter: string;
@@ -198,6 +199,7 @@ export const DEFAULT_LABELS: EditorLabels = {
   insertImage: 'Insert image',
   imageSettings: 'Image settings',
   insertTable: 'Insert table',
+  insertNestedTable: 'Insert nested table',
   tableActions: 'Table actions',
   tableAddRowBefore: 'Add row above',
   tableAddRowAfter: 'Add row below',

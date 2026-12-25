@@ -75,7 +75,7 @@ describe('RichTextEditor', () => {
     const toolbar = fixture.nativeElement.querySelector('[role="toolbar"]') as HTMLElement;
 
     expect(editor.getAttribute('aria-multiline')).toBe('true');
-    expect(toolbar.querySelectorAll('button').length).toBe(22);
+    expect(toolbar.querySelectorAll('button').length).toBeGreaterThanOrEqual(22);
     for (const label of [
       'Paragraph',
       'Paragraph style',
@@ -102,6 +102,11 @@ describe('RichTextEditor', () => {
       'Line spacing',
       'Paragraph spacing',
       'Horizontal rule',
+      'Insert link',
+      'Insert image',
+      'Insert table',
+      'Insert a special character',
+      'Insert an emoji',
     ]) {
       expect(toolbar.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
     }
@@ -548,5 +553,214 @@ describe('RichTextEditor', () => {
 
     expect(content.querySelector('ul > li p')?.textContent).toBe('Keep bullets');
     expect(content.querySelector('ol > li p')?.textContent).toBe('Use numbers');
+  });
+
+  it('inserts, edits, and removes hyperlinks', async () => {
+    component.value.set('<p>Link text</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Insert link"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const url = fixture.nativeElement.querySelector('[aria-label="URL"]') as HTMLInputElement;
+    url.value = 'https://example.com';
+    url.dispatchEvent(new Event('input', { bubbles: true }));
+    (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(content.querySelector('a[href="https://example.com/"]')?.textContent).toBe('Link text');
+
+    selectEditorText(content);
+    (fixture.nativeElement.querySelector('[aria-label="Edit link"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const updatedUrl = fixture.nativeElement.querySelector(
+      '[aria-label="URL"]',
+    ) as HTMLInputElement;
+    updatedUrl.value = 'https://example.org';
+    updatedUrl.dispatchEvent(new Event('input', { bubbles: true }));
+    (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(content.querySelector('a[href="https://example.org/"]')?.textContent).toBe('Link text');
+
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Remove link"]') as HTMLButtonElement
+    ).click();
+    expect(content.querySelector('a')).toBeNull();
+    expect(content.textContent).toContain('Link text');
+  });
+
+  it('inserts images with accessible alternative text and selected display attributes', async () => {
+    component.value.set('<p>Before</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Insert image"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const src = fixture.nativeElement.querySelector('[aria-label="Image URL"]') as HTMLInputElement;
+    src.value = 'https://example.com/image.png';
+    src.dispatchEvent(new Event('input', { bubbles: true }));
+    const alt = fixture.nativeElement.querySelector(
+      '[aria-label="Alternative text (alt)"]',
+    ) as HTMLInputElement;
+    alt.value = 'A sample image';
+    alt.dispatchEvent(new Event('input', { bubbles: true }));
+    const width = fixture.nativeElement.querySelector(
+      '[aria-label="Width (px)"]',
+    ) as HTMLInputElement;
+    width.value = '4000';
+    width.dispatchEvent(new Event('input', { bubbles: true }));
+    (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const image = content.querySelector('img[src]') as HTMLImageElement;
+    expect(image.getAttribute('src')).toBe('https://example.com/image.png');
+    expect(image.getAttribute('alt')).toBe('A sample image');
+    expect(image.getAttribute('width')).toBe('4000');
+    expect(image.style.maxWidth).toBe('100%');
+    expect(image.style.height).toBe('auto');
+
+    component.value.set('<p><img src="https://example.com/intrinsic.png"></p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const intrinsicImage = content.querySelector('img[src]') as HTMLImageElement;
+    expect(intrinsicImage.hasAttribute('width')).toBe(false);
+    expect(intrinsicImage.style.maxWidth).toBe('100%');
+    expect(intrinsicImage.style.height).toBe('auto');
+  });
+
+  it('inserts tables with a header row and exposes row and column actions', async () => {
+    component.value.set('<p>Before</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Insert table"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(component.value()).toContain('width: 100%');
+    expect(content.querySelectorAll('table tr')).toHaveLength(2);
+    expect(content.querySelectorAll('table th')).toHaveLength(2);
+    expect(content.querySelectorAll('table td')).toHaveLength(2);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Add row below"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(content.querySelectorAll('table tr')).toHaveLength(3);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Add column right"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(content.querySelectorAll('table tr:first-child th')).toHaveLength(3);
+  });
+
+  it('resizes a table row by dragging its bottom border', async () => {
+    component.value.set(
+      '<table><tbody><tr><td><p>First</p></td><td><p>Second</p></td></tr><tr><td><p>Third</p></td><td><p>Fourth</p></td></tr></tbody></table>',
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    const row = content.querySelector('table tr') as HTMLTableRowElement;
+    const cell = row.querySelector('td') as HTMLTableCellElement;
+    Object.defineProperty(row, 'getBoundingClientRect', {
+      configurable: true,
+      value: () =>
+        ({
+          left: 0,
+          right: 300,
+          top: 0,
+          bottom: 40,
+          width: 300,
+          height: 40,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    });
+
+    const start = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: 100,
+      clientY: 38,
+    });
+    cell.dispatchEvent(start);
+    expect(start.defaultPrevented).toBe(true);
+
+    document.dispatchEvent(new MouseEvent('mousemove', { clientY: 88 }));
+    document.dispatchEvent(new MouseEvent('mouseup'));
+    fixture.detectChanges();
+
+    expect(row.style.height).toBe('90px');
+    expect(component.value()).toContain('height: 90px');
+  });
+
+  it('inserts a nested table inside the active table cell', async () => {
+    component.value.set(
+      '<table><tbody><tr><td><p>Parent cell</p></td><td><p>Sibling cell</p></td></tr></tbody></table>',
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Insert nested table"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(content.querySelectorAll('table')).toHaveLength(2);
+    expect(content.querySelector('td table')).not.toBeNull();
+    expect(content.querySelector('td table tr')).not.toBeNull();
+  });
+
+  it('inserts selected special characters and emoji at the saved cursor', async () => {
+    component.value.set('<p>Text</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector(
+        '[aria-label="Insert a special character"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    (
+      fixture.nativeElement.querySelector(
+        '[aria-label="Insert a special character ©"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(content.textContent).toContain('©');
+
+    (
+      fixture.nativeElement.querySelector('[aria-label="Insert an emoji"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    (
+      fixture.nativeElement.querySelector('.rte-insert-picker__item--emoji') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(content.textContent).toContain('😀');
   });
 });

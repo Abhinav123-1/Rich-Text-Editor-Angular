@@ -19,9 +19,32 @@ import { isPlatformBrowser } from '@angular/common';
 import { baseKeymap, createParagraphNear, lift, toggleMark, wrapIn } from 'prosemirror-commands';
 import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
+import {
+  addColumnAfter,
+  addColumnBefore,
+  addRowAfter,
+  addRowBefore,
+  columnResizing,
+  deleteColumn,
+  deleteRow,
+  deleteTable as removeTable,
+  goToNextCell,
+  isInTable,
+  mergeCells,
+  splitCell,
+  tableEditing,
+  toggleHeaderRow,
+} from 'prosemirror-tables';
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
 import type { Attrs, Mark as ProseMirrorMark, Node as ProseMirrorNode } from 'prosemirror-model';
-import { EditorState, Plugin, type Command, type SelectionBookmark } from 'prosemirror-state';
+import {
+  EditorState,
+  NodeSelection,
+  Plugin,
+  Selection,
+  type Command,
+  type SelectionBookmark,
+} from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { RICH_TEXT_EDITOR_CONFIG, resolveEditorConfig } from './config';
 import {
@@ -33,11 +56,15 @@ import {
   sanitizeColor,
   sanitizeFontFamily,
   sanitizeFontSize,
+  sanitizeImageAlignment,
+  sanitizeImageWidth,
   sanitizeIndent,
   sanitizeLineHeight,
   sanitizeParagraphSpacing,
+  sanitizeTableRowHeight,
   type BlockAttrs,
 } from './schema';
+import { fileToDataUrl, normalizeImageSrc, normalizeLinkUrl, validateImageFile } from './sanitize';
 import { documentNodeToHtml, valueToDocumentNode } from './serialization';
 import {
   FONT_FAMILIES,
@@ -45,6 +72,8 @@ import {
   LINE_HEIGHTS,
   PARAGRAPH_SPACINGS,
   type EditorAlignment,
+  type ImageAlignment,
+  type ImageUploadResult,
   type RichTextEditorConfig,
 } from './models';
 
@@ -53,6 +82,12 @@ type TextStyleProperty = 'fontFamily' | 'fontSize' | 'color';
 type BlockFormat = 'paragraph' | `heading${1 | 2 | 3 | 4 | 5 | 6}`;
 type ListKind = 'bullet' | 'ordered';
 type ColorProperty = 'color' | 'highlight';
+type InsertDialog = 'link' | 'image' | 'table' | null;
+type InsertPicker = 'special' | 'emoji' | null;
+
+const MIN_TABLE_ROW_HEIGHT = 24;
+const MAX_TABLE_ROW_HEIGHT = 4000;
+const TABLE_ROW_RESIZE_HANDLE_HEIGHT = 6;
 
 const COLOR_PALETTE = [
   '#000000',
@@ -140,6 +175,191 @@ const HISTORY_SHORTCUTS: Record<string, Command> = {
   'Mod-Shift-z': redo,
 };
 
+const SPECIAL_CHARACTERS = [
+  '©',
+  '®',
+  '™',
+  '§',
+  '¶',
+  '•',
+  '…',
+  '—',
+  '–',
+  '€',
+  '£',
+  '¥',
+  'Ω',
+  'π',
+  '✓',
+  '→',
+  '←',
+  '×',
+  '÷',
+  '±',
+  '°',
+  '≠',
+  '≤',
+  '≥',
+  '∞',
+] as const;
+
+const EMOJIS = [
+  '😀',
+  '😁',
+  '😂',
+  '😊',
+  '😉',
+  '🙂',
+  '👍',
+  '❤️',
+  '🎉',
+  '🚀',
+  '🤔',
+  '🥳',
+  '🙌',
+  '✅',
+  '🌟',
+  '🫶',
+] as const;
+
+function tableRowResizing(): Plugin {
+  let drag: {
+    rowPosition: number;
+    startY: number;
+    startHeight: number;
+    height: number;
+    originalInlineHeight: string;
+    row: HTMLTableRowElement;
+  } | null = null;
+  let moveListener: ((event: MouseEvent) => void) | null = null;
+  let upListener: (() => void) | null = null;
+
+  const stopDragging = (view: EditorView, commit: boolean): void => {
+    if (moveListener) view.dom.ownerDocument.removeEventListener('mousemove', moveListener);
+    if (upListener) view.dom.ownerDocument.removeEventListener('mouseup', upListener);
+    moveListener = null;
+    upListener = null;
+    if (!drag) return;
+
+    const activeDrag = drag;
+    drag = null;
+    activeDrag.row.classList.remove('rte-table-row-resize-active');
+    view.dom.classList.remove('rte-table-row-resizing');
+    if (commit && activeDrag.height !== activeDrag.startHeight) {
+      const row = view.state.doc.nodeAt(activeDrag.rowPosition);
+      if (row?.type === editorSchema.nodes['table_row']) {
+        view.dispatch(
+          view.state.tr.setNodeMarkup(activeDrag.rowPosition, row.type, {
+            ...row.attrs,
+            height: activeDrag.height,
+          }),
+        );
+        return;
+      }
+    }
+    activeDrag.row.style.height = activeDrag.originalInlineHeight;
+  };
+
+  return new Plugin({
+    props: {
+      handleDOMEvents: {
+        mousemove: (view, event) => {
+          const target = event.target;
+          const cell = target instanceof Element ? target.closest('td, th') : null;
+          const row = cell?.closest('tr') ?? null;
+          const rect = row?.getBoundingClientRect();
+          const mouseEvent = event as MouseEvent;
+          const nearBottom =
+            !!rect &&
+            rect.bottom - mouseEvent.clientY >= 0 &&
+            rect.bottom - mouseEvent.clientY <= TABLE_ROW_RESIZE_HANDLE_HEIGHT &&
+            rect.right - mouseEvent.clientX > TABLE_ROW_RESIZE_HANDLE_HEIGHT;
+          const previous = view.dom.querySelector('tr.rte-table-row-resize-hover');
+          if (previous !== row || !nearBottom) {
+            previous?.classList.remove('rte-table-row-resize-hover');
+          }
+          if (nearBottom && row && view.dom.contains(row)) {
+            row.classList.add('rte-table-row-resize-hover');
+            view.dom.classList.add('rte-table-row-resize-cursor');
+          } else {
+            view.dom.classList.remove('rte-table-row-resize-cursor');
+          }
+          return false;
+        },
+        mouseleave: (view) => {
+          view.dom
+            .querySelector('tr.rte-table-row-resize-hover')
+            ?.classList.remove('rte-table-row-resize-hover');
+          view.dom.classList.remove('rte-table-row-resize-cursor');
+          return false;
+        },
+        mousedown: (view, event) => {
+          const mouseEvent = event as MouseEvent;
+          if (mouseEvent.button !== 0) return false;
+          const target = mouseEvent.target;
+          const cell = target instanceof Element ? target.closest('td, th') : null;
+          const row = cell?.closest('tr') ?? null;
+          if (!cell || !row || !view.dom.contains(row)) return false;
+
+          const rect = row.getBoundingClientRect();
+          const distanceFromBottom = rect.bottom - mouseEvent.clientY;
+          if (
+            distanceFromBottom < 0 ||
+            distanceFromBottom > TABLE_ROW_RESIZE_HANDLE_HEIGHT ||
+            rect.right - mouseEvent.clientX <= TABLE_ROW_RESIZE_HANDLE_HEIGHT
+          ) {
+            return false;
+          }
+
+          const cellPosition = view.posAtDOM(cell, 0);
+          const $cell = view.state.doc.resolve(cellPosition);
+          let rowDepth = $cell.depth;
+          while (rowDepth > 0 && $cell.node(rowDepth).type !== editorSchema.nodes['table_row']) {
+            rowDepth--;
+          }
+          if (rowDepth === 0) return false;
+
+          const rowNode = $cell.node(rowDepth);
+          const rowPosition = $cell.before(rowDepth);
+          const startHeight =
+            sanitizeTableRowHeight(rowNode.attrs['height']) ??
+            Math.max(MIN_TABLE_ROW_HEIGHT, Math.round(rect.height) || 40);
+          drag = {
+            rowPosition,
+            startY: mouseEvent.clientY,
+            startHeight,
+            height: startHeight,
+            originalInlineHeight: row.style.height,
+            row,
+          };
+          mouseEvent.preventDefault();
+          row.classList.add('rte-table-row-resize-active');
+          view.dom.classList.add('rte-table-row-resizing');
+
+          moveListener = (moveEvent) => {
+            if (!drag) return;
+            drag.height = Math.min(
+              MAX_TABLE_ROW_HEIGHT,
+              Math.max(
+                MIN_TABLE_ROW_HEIGHT,
+                Math.round(drag.startHeight + moveEvent.clientY - drag.startY),
+              ),
+            );
+            drag.row.style.height = `${drag.height}px`;
+          };
+          upListener = () => stopDragging(view, true);
+          view.dom.ownerDocument.addEventListener('mousemove', moveListener);
+          view.dom.ownerDocument.addEventListener('mouseup', upListener);
+          return true;
+        },
+      },
+    },
+    view: (view) => ({
+      destroy: () => stopDragging(view, false),
+    }),
+  });
+}
+
 @Component({
   selector: 'rte-rich-text-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -211,12 +431,47 @@ export class RichTextEditor implements AfterViewInit {
   readonly defaultTextColor = DEFAULT_TEXT_COLOR;
   readonly defaultHighlightColor = DEFAULT_HIGHLIGHT_COLOR;
   readonly openColorPalette = signal<ColorProperty | null>(null);
+  readonly insertPicker = signal<InsertPicker>(null);
+  readonly activeDialog = signal<InsertDialog>(null);
+  readonly activeLink = signal(false);
+  readonly activeImage = signal(false);
+  readonly inTable = signal(false);
+  readonly canMergeTableCells = signal(false);
+  readonly canSplitTableCell = signal(false);
+  readonly linkText = signal('');
+  readonly linkUrl = signal('');
+  readonly linkOpenInNewTab = signal(false);
+  readonly linkError = signal('');
+  readonly imageSrc = signal('');
+  readonly imageAlt = signal('');
+  readonly imageTitle = signal('');
+  readonly imageWidth = signal('');
+  readonly imageAlignment = signal<ImageAlignment>('left');
+  readonly imageError = signal('');
+  readonly imageUploading = signal(false);
+  readonly imagePosition = signal<number | null>(null);
+  readonly tableRows = signal(2);
+  readonly tableColumns = signal(2);
+  readonly tableHeaderRow = signal(true);
+  readonly tableError = signal('');
+  readonly specialCharacters = SPECIAL_CHARACTERS;
+  readonly emojis = EMOJIS;
   readonly maxIndentLevel = MAX_INDENT_LEVEL;
   readonly canUndo = signal(false);
   readonly canRedo = signal(false);
 
   readonly undoCommand = undo;
   readonly redoCommand = redo;
+  readonly addRowBeforeCommand = addRowBefore;
+  readonly addRowAfterCommand = addRowAfter;
+  readonly deleteRowCommand = deleteRow;
+  readonly addColumnBeforeCommand = addColumnBefore;
+  readonly addColumnAfterCommand = addColumnAfter;
+  readonly deleteColumnCommand = deleteColumn;
+  readonly mergeCellsCommand = mergeCells;
+  readonly splitCellCommand = splitCell;
+  readonly toggleHeaderRowCommand = toggleHeaderRow;
+  readonly deleteTableCommand = removeTable;
 
   private readonly destroyRef = inject(DestroyRef);
   private editorView: EditorView | null = null;
@@ -273,10 +528,19 @@ export class RichTextEditor implements AfterViewInit {
         }),
       );
     }
-    plugins.push(
-      keymap(baseKeymap),
-      this.placeholderPlugin(config.placeholder || config.labels.placeholderDefault),
-    );
+    if (config.features['table']) {
+      plugins.push(
+        keymap({
+          Tab: goToNextCell(1),
+          'Shift-Tab': goToNextCell(-1),
+        }),
+        columnResizing({ cellMinWidth: 60, defaultCellMinWidth: 100 }),
+        tableRowResizing(),
+      );
+    }
+    plugins.push(keymap(baseKeymap));
+    if (config.features['table']) plugins.push(tableEditing());
+    plugins.push(this.placeholderPlugin(config.placeholder || config.labels.placeholderDefault));
 
     this.editorView = new EditorView(this.editorHost.nativeElement, {
       state: EditorState.create({
@@ -334,11 +598,16 @@ export class RichTextEditor implements AfterViewInit {
     if (!(target instanceof Element) || !target.closest('.rte-toolbar__color-picker')) {
       this.openColorPalette.set(null);
     }
+    if (!(target instanceof Element) || !target.closest('.rte-toolbar__insert-picker')) {
+      this.insertPicker.set(null);
+    }
   }
 
   @HostListener('document:keydown.escape')
   closeColorPaletteOnEscape(): void {
     this.openColorPalette.set(null);
+    this.insertPicker.set(null);
+    if (this.activeDialog()) this.closeInsertDialog();
   }
 
   toggleColorPalette(property: ColorProperty): void {
@@ -349,6 +618,355 @@ export class RichTextEditor implements AfterViewInit {
   selectPaletteColor(property: ColorProperty, color: string): void {
     this.setColor(property, color);
     this.openColorPalette.set(null);
+  }
+
+  toggleInsertPicker(picker: Exclude<InsertPicker, null>): void {
+    this.captureToolbarSelection();
+    this.insertPicker.update((open) => (open === picker ? null : picker));
+  }
+
+  insertCharacter(character: string): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+    view.dispatch(view.state.tr.insertText(character).scrollIntoView());
+    this.insertPicker.set(null);
+    view.focus();
+  }
+
+  openLinkDialog(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+    const { state } = view;
+    const link = this.selectedLinkMark(state);
+    const range = link && state.selection.empty ? this.linkRangeAtCursor(state, link) : null;
+    const selection = range ?? {
+      from: state.selection.from,
+      to: state.selection.to,
+    };
+
+    this.linkText.set(state.doc.textBetween(selection.from, selection.to, ''));
+    this.linkUrl.set(typeof link?.attrs['href'] === 'string' ? link.attrs['href'] : '');
+    this.linkOpenInNewTab.set(link?.attrs['target'] === '_blank');
+    this.linkError.set('');
+    this.activeDialog.set('link');
+  }
+
+  closeInsertDialog(): void {
+    this.activeDialog.set(null);
+    this.linkError.set('');
+    this.imageError.set('');
+    this.tableError.set('');
+    this.editorView?.focus();
+  }
+
+  onLinkInput(field: 'text' | 'url', event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    (field === 'text' ? this.linkText : this.linkUrl).set(event.currentTarget.value);
+    this.linkError.set('');
+  }
+
+  onLinkTargetChange(event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    this.linkOpenInNewTab.set(event.currentTarget.checked);
+  }
+
+  applyLink(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+
+    const href = normalizeLinkUrl(this.linkUrl());
+    if (!href) {
+      this.linkError.set(this.resolvedConfig().labels.linkUrlError);
+      return;
+    }
+    const text = this.linkText();
+    if (!text.trim()) {
+      this.linkError.set(this.resolvedConfig().labels.validationRequired);
+      return;
+    }
+
+    const { state } = view;
+    const linkType = editorSchema.marks['link'];
+    const existingLink = this.selectedLinkMark(state);
+    const link = linkType.create({
+      href,
+      target: this.linkOpenInNewTab() ? '_blank' : null,
+      rel: this.linkOpenInNewTab() ? 'noopener noreferrer' : null,
+    });
+    const cursorRange =
+      existingLink && state.selection.empty ? this.linkRangeAtCursor(state, existingLink) : null;
+    const from = cursorRange?.from ?? state.selection.from;
+    const to = cursorRange?.to ?? state.selection.to;
+    const selectedText = state.doc.textBetween(from, to, '');
+    let transaction = state.tr;
+
+    if (from === to) {
+      transaction = transaction.insertText(text, from);
+      transaction = transaction.addMark(from, from + text.length, link);
+    } else if (text !== selectedText) {
+      transaction = transaction.insertText(text, from, to);
+      transaction = transaction.addMark(from, from + text.length, link);
+    } else {
+      transaction = transaction.removeMark(from, to, linkType).addMark(from, to, link);
+    }
+
+    view.dispatch(transaction.scrollIntoView());
+    this.closeInsertDialog();
+  }
+
+  removeLink(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+    const { state } = view;
+    const link = this.selectedLinkMark(state);
+    const range = !state.selection.empty
+      ? { from: state.selection.from, to: state.selection.to }
+      : link
+        ? this.linkRangeAtCursor(state, link)
+        : null;
+    if (!range) return;
+
+    view.dispatch(state.tr.removeMark(range.from, range.to, editorSchema.marks['link']));
+    if (this.activeDialog() === 'link') this.closeInsertDialog();
+    else view.focus();
+  }
+
+  openImageDialog(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+
+    const selection = view.state.selection;
+    const image =
+      selection instanceof NodeSelection && selection.node.type === editorSchema.nodes['image']
+        ? selection.node
+        : null;
+    this.imagePosition.set(image ? selection.from : null);
+    this.imageSrc.set(typeof image?.attrs['src'] === 'string' ? image.attrs['src'] : '');
+    this.imageAlt.set(typeof image?.attrs['alt'] === 'string' ? image.attrs['alt'] : '');
+    this.imageTitle.set(typeof image?.attrs['title'] === 'string' ? image.attrs['title'] : '');
+    this.imageWidth.set(
+      typeof image?.attrs['width'] === 'number' ? String(image.attrs['width']) : '',
+    );
+    this.imageAlignment.set(sanitizeImageAlignment(image?.attrs['align']) ?? 'left');
+    this.imageError.set('');
+    this.activeDialog.set('image');
+  }
+
+  onImageInput(field: 'src' | 'alt' | 'title' | 'width', event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    const signals = {
+      src: this.imageSrc,
+      alt: this.imageAlt,
+      title: this.imageTitle,
+      width: this.imageWidth,
+    };
+    signals[field].set(event.currentTarget.value);
+    this.imageError.set('');
+  }
+
+  onImageAlignmentChange(event: Event): void {
+    if (!(event.currentTarget instanceof HTMLSelectElement)) return;
+    this.imageAlignment.set(sanitizeImageAlignment(event.currentTarget.value) ?? 'left');
+  }
+
+  async onImageFileChange(event: Event): Promise<void> {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+
+    const config = this.resolvedConfig();
+    const validation = await validateImageFile(file, {
+      maxBytes: config.maxImageSizeBytes,
+      allowedTypes: config.allowedImageTypes,
+    });
+    if (!validation.valid) {
+      const labels = config.labels;
+      const maxMb = Math.max(1, Math.round(config.maxImageSizeBytes / 1024 / 1024));
+      this.imageError.set(
+        validation.error === 'type'
+          ? labels.imageTypeError
+          : validation.error === 'size'
+            ? labels.imageSizeError.replace('{maxMb}', String(maxMb))
+            : labels.imageUnreadableError,
+      );
+      return;
+    }
+
+    this.imageUploading.set(true);
+    this.imageError.set('');
+    try {
+      const result = config.imageUpload
+        ? await config.imageUpload(file)
+        : await fileToDataUrl(file);
+      const upload: ImageUploadResult = typeof result === 'string' ? { url: result } : result;
+      const src = normalizeImageSrc(upload.url);
+      if (!src) {
+        this.imageError.set(config.labels.imageUrlError);
+        return;
+      }
+      this.imageSrc.set(src);
+      if (upload.alt !== undefined) this.imageAlt.set(upload.alt);
+      if (upload.title !== undefined) this.imageTitle.set(upload.title ?? '');
+      if (upload.width !== undefined) this.imageWidth.set(String(upload.width));
+      if (upload.align !== undefined) {
+        this.imageAlignment.set(sanitizeImageAlignment(upload.align) ?? 'left');
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? ` ${error.message}` : '';
+      this.imageError.set(`${config.labels.imageUploadFailed}${reason}`);
+    } finally {
+      this.imageUploading.set(false);
+    }
+  }
+
+  applyImage(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+
+    const config = this.resolvedConfig();
+    const src = normalizeImageSrc(this.imageSrc());
+    if (!src) {
+      this.imageError.set(config.labels.imageUrlError);
+      return;
+    }
+    const widthInput = this.imageWidth().trim();
+    const width = widthInput ? sanitizeImageWidth(Number(widthInput)) : null;
+    if (widthInput && (width === null || !Number.isFinite(Number(widthInput)))) {
+      this.imageError.set(config.labels.validationInvalid);
+      return;
+    }
+
+    const attrs = {
+      src,
+      alt: this.imageAlt(),
+      title: this.imageTitle() || null,
+      width,
+      align: sanitizeImageAlignment(this.imageAlignment()) ?? 'left',
+    };
+    const { state } = view;
+    const imageType = editorSchema.nodes['image'];
+    const imagePosition = this.imagePosition();
+    let transaction = state.tr;
+    if (imagePosition !== null) {
+      const current = state.doc.nodeAt(imagePosition);
+      if (current?.type !== imageType) {
+        this.imageError.set(config.labels.validationInvalid);
+        return;
+      }
+      transaction = transaction.setNodeMarkup(imagePosition, imageType, attrs, current.marks);
+    } else {
+      transaction = transaction.replaceSelectionWith(imageType.create(attrs));
+    }
+
+    view.dispatch(transaction.scrollIntoView());
+    this.closeInsertDialog();
+  }
+
+  removeImage(): void {
+    const view = this.editorView;
+    const position = this.imagePosition();
+    if (!view || position === null) return;
+    const node = view.state.doc.nodeAt(position);
+    if (node?.type !== editorSchema.nodes['image']) return;
+    view.dispatch(view.state.tr.delete(position, position + node.nodeSize).scrollIntoView());
+    this.closeInsertDialog();
+  }
+
+  openTableDialog(): void {
+    this.restoreToolbarSelection();
+    this.tableRows.set(2);
+    this.tableColumns.set(2);
+    this.tableHeaderRow.set(true);
+    this.tableError.set('');
+    this.activeDialog.set('table');
+  }
+
+  onTableDimensionChange(dimension: 'rows' | 'columns', event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    const value = Number(event.currentTarget.value);
+    if (dimension === 'rows') this.tableRows.set(value);
+    else this.tableColumns.set(value);
+    this.tableError.set('');
+  }
+
+  onTableHeaderChange(event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    this.tableHeaderRow.set(event.currentTarget.checked);
+  }
+
+  applyTableDialog(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+
+    const rows = this.tableRows();
+    const columns = this.tableColumns();
+    if (
+      !Number.isInteger(rows) ||
+      !Number.isInteger(columns) ||
+      rows < 1 ||
+      rows > 20 ||
+      columns < 1 ||
+      columns > 20
+    ) {
+      this.tableError.set(this.resolvedConfig().labels.validationInvalid);
+      return;
+    }
+
+    const tableType = editorSchema.nodes['table'];
+    const rowType = editorSchema.nodes['table_row'];
+    const cellType = editorSchema.nodes['table_cell'];
+    const headerType = editorSchema.nodes['table_header'];
+    const paragraph = editorSchema.nodes['paragraph'];
+    const content = Array.from({ length: rows }, (_, row) =>
+      rowType.create(
+        null,
+        Array.from({ length: columns }, () =>
+          (row === 0 && this.tableHeaderRow() ? headerType : cellType).create(
+            null,
+            paragraph.create(),
+          ),
+        ),
+      ),
+    );
+    const { state } = view;
+    const insertionPosition = state.selection.from;
+    let transaction = state.tr.replaceSelectionWith(tableType.create({ align: 'left' }, content));
+    const mappedPosition = transaction.mapping.map(insertionPosition, -1);
+    let tablePosition: number | null = null;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    transaction.doc.descendants((node, position) => {
+      if (node.type !== tableType) return;
+      const distance = Math.abs(position - mappedPosition);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        tablePosition = position;
+      }
+    });
+    if (tablePosition === null) {
+      this.tableError.set(this.resolvedConfig().labels.validationInvalid);
+      return;
+    }
+
+    const cursorPosition = Math.min(tablePosition + 4, transaction.doc.content.size);
+    transaction = transaction.setSelection(
+      Selection.near(transaction.doc.resolve(cursorPosition), 1),
+    );
+    view.dispatch(transaction.scrollIntoView());
+    this.closeInsertDialog();
+  }
+
+  runTableCommand(command: Command): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+    if (command(view.state, view.dispatch, view)) view.focus();
   }
 
   private restoreToolbarSelection(): void {
@@ -611,6 +1229,66 @@ export class RichTextEditor implements AfterViewInit {
     return null;
   }
 
+  private selectedLinkMark(state: EditorState): ProseMirrorMark | null {
+    const { selection } = state;
+    if (selection.empty) {
+      const marks = state.storedMarks ?? selection.$from.marks();
+      return marks.find((mark) => mark.type === editorSchema.marks['link']) ?? null;
+    }
+
+    let selected: ProseMirrorMark | null = null;
+    state.doc.nodesBetween(selection.from, selection.to, (node) => {
+      if (!node.isText || selected) return;
+      selected = node.marks.find((mark) => mark.type === editorSchema.marks['link']) ?? null;
+    });
+    return selected;
+  }
+
+  private linkRangeAtCursor(
+    state: EditorState,
+    link: ProseMirrorMark,
+  ): { from: number; to: number } | null {
+    const { $from } = state.selection;
+    const parent = $from.parent;
+    if (!parent.inlineContent) return null;
+
+    const offsets: number[] = [];
+    let offset = 0;
+    let target = -1;
+    for (let index = 0; index < parent.childCount; index++) {
+      const child = parent.child(index);
+      offsets.push(offset);
+      if (
+        target < 0 &&
+        child.isText &&
+        link.isInSet(child.marks) &&
+        $from.parentOffset >= offset &&
+        $from.parentOffset <= offset + child.nodeSize
+      ) {
+        target = index;
+      }
+      offset += child.nodeSize;
+    }
+    if (target < 0) return null;
+
+    let first = target;
+    let last = target;
+    while (first > 0) {
+      const previous = parent.child(first - 1);
+      if (!previous.isText || !link.isInSet(previous.marks)) break;
+      first--;
+    }
+    while (last + 1 < parent.childCount) {
+      const next = parent.child(last + 1);
+      if (!next.isText || !link.isInSet(next.marks)) break;
+      last++;
+    }
+
+    const start = $from.start() + offsets[first];
+    const end = $from.start() + offsets[last] + parent.child(last).nodeSize;
+    return { from: start, to: end };
+  }
+
   private updateSelectedBlocks(update: (attrs: Attrs) => Attrs): void {
     this.transformSelectedBlocks((node) => ({
       type: node.type,
@@ -799,6 +1477,13 @@ export class RichTextEditor implements AfterViewInit {
       }
     }
     this.activeList.set(activeList);
+    this.activeLink.set(this.selectedLinkMark(state) !== null);
+    this.activeImage.set(
+      selection instanceof NodeSelection && selection.node.type === editorSchema.nodes['image'],
+    );
+    this.inTable.set(isInTable(state));
+    this.canMergeTableCells.set(mergeCells(state));
+    this.canSplitTableCell.set(splitCell(state));
     this.activeAlignment.set(sanitizeAlignment(parent.attrs['textAlign']));
     this.activeLineHeight.set(
       typeof parent.attrs['lineHeight'] === 'string' ? parent.attrs['lineHeight'] : '',

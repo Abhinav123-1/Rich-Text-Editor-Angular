@@ -1,13 +1,18 @@
-import type { DOMOutputSpec, MarkSpec, Node as ProseMirrorNode, NodeSpec, Schema } from 'prosemirror-model';
+import type {
+  DOMOutputSpec,
+  MarkSpec,
+  Node as ProseMirrorNode,
+  NodeSpec,
+  Schema,
+} from 'prosemirror-model';
 import { Schema as ProseMirrorSchema } from 'prosemirror-model';
-import { bulletList as bulletListSpec, listItem as listItemSpec, orderedList as orderedListSpec } from 'prosemirror-schema-list';
-import { tableNodes } from 'prosemirror-tables';
 import {
-  FONT_SIZES,
-  LINE_HEIGHTS,
-  type EditorAlignment,
-  type ImageAlignment,
-} from './models';
+  bulletList as bulletListSpec,
+  listItem as listItemSpec,
+  orderedList as orderedListSpec,
+} from 'prosemirror-schema-list';
+import { tableNodes } from 'prosemirror-tables';
+import { FONT_SIZES, LINE_HEIGHTS, type EditorAlignment, type ImageAlignment } from './models';
 import {
   isValidColor,
   normalizeImageSrc,
@@ -41,7 +46,8 @@ export function sanitizeLineHeight(value: unknown): string | null {
 }
 
 export function sanitizeParagraphSpacing(value: unknown): string | null {
-  return typeof value === 'string' && (PARAGRAPH_SPACING_VALUES as readonly string[]).includes(value)
+  return typeof value === 'string' &&
+    (PARAGRAPH_SPACING_VALUES as readonly string[]).includes(value)
     ? value
     : null;
 }
@@ -126,9 +132,8 @@ function parseBlockAttrs(dom: HTMLElement): BlockAttrs {
   const marginTop = sanitizeParagraphSpacing(style?.marginTop);
   const marginBottom = sanitizeParagraphSpacing(style?.marginBottom);
   const marginLeft = Number.parseFloat(style?.marginLeft ?? '');
-  const indent = Number.isFinite(marginLeft) && marginLeft > 0
-    ? sanitizeIndent(marginLeft / INDENT_STEP_PX)
-    : 0;
+  const indent =
+    Number.isFinite(marginLeft) && marginLeft > 0 ? sanitizeIndent(marginLeft / INDENT_STEP_PX) : 0;
   return { textAlign, lineHeight, marginTop, marginBottom, indent };
 }
 
@@ -151,7 +156,10 @@ const blockNodeSpecBase = {
   ],
 };
 
-function headingParseRule(tag: string, level: number): {
+function headingParseRule(
+  tag: string,
+  level: number,
+): {
   tag: string;
   getAttrs: (dom: HTMLElement) => BlockAttrs & { level: number };
 } {
@@ -182,7 +190,8 @@ const strongMark: MarkSpec = {
     { tag: 'strong' },
     {
       tag: 'b',
-      getAttrs: (dom) => (dom instanceof HTMLElement && dom.style.fontWeight === 'normal' ? false : null),
+      getAttrs: (dom) =>
+        dom instanceof HTMLElement && dom.style.fontWeight === 'normal' ? false : null,
     },
     {
       tag: 'span',
@@ -215,7 +224,9 @@ const underlineMark: MarkSpec = {
     {
       tag: 'span',
       getAttrs: (dom) =>
-        dom instanceof HTMLElement && textDecorationOf(dom.style).includes('underline') ? null : false,
+        dom instanceof HTMLElement && textDecorationOf(dom.style).includes('underline')
+          ? null
+          : false,
     },
   ],
   toDOM: (): DOMOutputSpec => ['u', 0],
@@ -244,7 +255,9 @@ const superscriptMark: MarkSpec = {
     {
       tag: 'span',
       getAttrs: (dom) =>
-        dom instanceof HTMLElement && dom.style.verticalAlign.toLowerCase() === 'super' ? null : false,
+        dom instanceof HTMLElement && dom.style.verticalAlign.toLowerCase() === 'super'
+          ? null
+          : false,
     },
   ],
   toDOM: (): DOMOutputSpec => ['sup', 0],
@@ -257,7 +270,9 @@ const subscriptMark: MarkSpec = {
     {
       tag: 'span',
       getAttrs: (dom) =>
-        dom instanceof HTMLElement && dom.style.verticalAlign.toLowerCase() === 'sub' ? null : false,
+        dom instanceof HTMLElement && dom.style.verticalAlign.toLowerCase() === 'sub'
+          ? null
+          : false,
     },
   ],
   toDOM: (): DOMOutputSpec => ['sub', 0],
@@ -380,11 +395,16 @@ export function tableAlignmentStyle(align: unknown): string {
       : value === 'right'
         ? 'margin-left: auto; margin-right: 0'
         : 'margin-left: 0; margin-right: auto';
-  return `border-collapse: collapse; width: auto; max-width: 100%; ${margins}`;
+  return `border-collapse: collapse; width: 100%; table-layout: fixed; ${margins}`;
 }
 
 export function tableCellStyle(isHeader: boolean): string {
   return `border: 1px solid; padding: 6px 10px; vertical-align: top; min-width: 60px;${isHeader ? ' font-weight: bold;' : ''}`;
+}
+
+export function sanitizeTableRowHeight(value: unknown): number | null {
+  const height = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(height) && height >= 24 && height <= 4000 ? Math.round(height) : null;
 }
 
 function parseTableAlign(dom: HTMLElement): ImageAlignment | null {
@@ -406,7 +426,9 @@ function columnWidthsFromFirstRow(table: ProseMirrorNode): number[] {
   if (!firstRow) return widths;
   firstRow.forEach((cell) => {
     const span = Math.max(1, Math.min(100, Number(cell.attrs['colspan']) || 1));
-    const colwidth = Array.isArray(cell.attrs['colwidth']) ? (cell.attrs['colwidth'] as number[]) : [];
+    const colwidth = Array.isArray(cell.attrs['colwidth'])
+      ? (cell.attrs['colwidth'] as number[])
+      : [];
     for (let index = 0; index < span; index++) {
       const width = Number(colwidth[index]);
       widths.push(Number.isFinite(width) && width > 0 ? width : 0);
@@ -422,7 +444,8 @@ tableNodeSpecs['table'] = {
   parseDOM: [
     {
       tag: 'table',
-      getAttrs: (dom) => (dom instanceof HTMLElement ? { align: parseTableAlign(dom) } : { align: null }),
+      getAttrs: (dom) =>
+        dom instanceof HTMLElement ? { align: parseTableAlign(dom) } : { align: null },
     },
   ],
   toDOM: (node): DOMOutputSpec => {
@@ -462,18 +485,39 @@ tableNodeSpecs['table_header'] = {
   toDOM: tableCellToDOM('th', true),
 };
 
+tableNodeSpecs['table_row'] = {
+  ...tableNodeSpecs['table_row'],
+  attrs: { height: { default: null, validate: 'number|null' } },
+  parseDOM: [
+    {
+      tag: 'tr',
+      getAttrs: (dom) => {
+        if (!(dom instanceof HTMLElement)) return { height: null };
+        const height = sanitizeTableRowHeight(
+          dom.style.height ? Number.parseFloat(dom.style.height) : null,
+        );
+        return { height };
+      },
+    },
+  ],
+  toDOM: (node): DOMOutputSpec => {
+    const height = sanitizeTableRowHeight(node.attrs['height']);
+    return ['tr', height ? { style: `height: ${height}px` } : {}, 0];
+  },
+};
+
 /* -------------------------------------------------------------------------- */
 /* Images and other nodes                                                     */
 /* -------------------------------------------------------------------------- */
 
 export function imageWrapperStyle(attrs: Record<string, unknown>): string {
   const align = sanitizeImageAlignment(attrs['align']) ?? 'left';
-  const parts = ['display: block'];
+  const parts = ['display: block', 'max-width: 100%', 'height: auto'];
   if (align === 'center') parts.push('margin-left: auto', 'margin-right: auto');
   else if (align === 'right') parts.push('margin-left: auto', 'margin-right: 0');
   else parts.push('margin-left: 0', 'margin-right: auto');
   const width = sanitizeImageWidth(attrs['width']);
-  if (width !== null) parts.push(`width: ${width}px`, 'max-width: 100%', 'height: auto');
+  if (width !== null) parts.push(`width: ${width}px`);
   return parts.join('; ');
 }
 
@@ -500,7 +544,8 @@ const imageNode: NodeSpec = {
         let width: number | null = null;
         if (style.width) width = sanitizeImageWidth(Number.parseFloat(style.width));
         if (width === null) width = sanitizeImageWidth(dom.getAttribute('width'));
-        let align: ImageAlignment = sanitizeImageAlignment(dom.getAttribute('data-align')) ?? 'left';
+        let align: ImageAlignment =
+          sanitizeImageAlignment(dom.getAttribute('data-align')) ?? 'left';
         if (style.marginLeft === 'auto' && style.marginRight === 'auto') align = 'center';
         else if (style.marginLeft === 'auto') align = 'right';
         return {
@@ -640,7 +685,14 @@ export const DEFAULT_TEXT_COLORS = [
   '#4f46e5',
   '#9333ea',
 ] as const;
-export const DEFAULT_HIGHLIGHT_SWATCHES = ['#fef08a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa', '#e9d5ff'] as const;
+export const DEFAULT_HIGHLIGHT_SWATCHES = [
+  '#fef08a',
+  '#bbf7d0',
+  '#bfdbfe',
+  '#fbcfe8',
+  '#fed7aa',
+  '#e9d5ff',
+] as const;
 
 export function fontSizeToPx(value: number): string {
   const safe = FONT_SIZES.reduce((closest, candidate) =>

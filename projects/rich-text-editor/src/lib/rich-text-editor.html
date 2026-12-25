@@ -310,13 +310,316 @@
           }
         </div>
       }
+      @if (resolvedConfig().features['link']) {
+        <div class="rte-toolbar__control-group" role="group">
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--element"
+            [attr.aria-label]="
+              activeLink() ? resolvedConfig().labels.editLink : resolvedConfig().labels.insertLink
+            "
+            [title]="
+              activeLink() ? resolvedConfig().labels.editLink : resolvedConfig().labels.insertLink
+            "
+            (mousedown)="preserveSelection($event)"
+            (click)="openLinkDialog()"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M10 13.5 8.5 15a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0" />
+              <path d="m14 10.5 1.5-1.5a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" />
+              <path d="m8 16 8-8" />
+            </svg>
+          </button>
+          @if (activeLink()) {
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.dialogRemoveLink"
+              [title]="resolvedConfig().labels.dialogRemoveLink"
+              (mousedown)="preserveSelection($event)"
+              (click)="removeLink()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M9 15 7.5 16.5a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0" />
+                <path d="m15 9 1.5-1.5a3.5 3.5 0 0 1 5 5l-3 3a3.5 3.5 0 0 1-5 0" />
+                <path d="m3 3 18 18" />
+              </svg>
+            </button>
+          }
+        </div>
+      }
+      @if (resolvedConfig().features['image']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--element"
+          [attr.aria-label]="
+            activeImage()
+              ? resolvedConfig().labels.imageSettings
+              : resolvedConfig().labels.insertImage
+          "
+          [title]="
+            activeImage()
+              ? resolvedConfig().labels.imageSettings
+              : resolvedConfig().labels.insertImage
+          "
+          (mousedown)="preserveSelection($event)"
+          (click)="openImageDialog()"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <circle cx="8.5" cy="9" r="1.5" />
+            <path d="m4 17 5-5 3 3 3-4 5 6" />
+          </svg>
+        </button>
+      }
+      @if (resolvedConfig().features['table']) {
+        @if (inTable()) {
+          <div
+            class="rte-toolbar__control-group"
+            role="group"
+            [attr.aria-label]="resolvedConfig().labels.tableActions"
+          >
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableAddRowBefore"
+              [title]="resolvedConfig().labels.tableAddRowBefore"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(addRowBeforeCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16M4 12h16M4 19h16M8 2v6m0-3-2 2m2-2 2 2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableAddRowAfter"
+              [title]="resolvedConfig().labels.tableAddRowAfter"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(addRowAfterCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16M4 12h16M4 19h16m-8-3v6m0 0-2-2m2 2 2-2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableDeleteRow"
+              [title]="resolvedConfig().labels.tableDeleteRow"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(deleteRowCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16M4 12h16M4 19h16m-3-7h6m0 0-2-2m2 2-2 2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableAddColumnBefore"
+              [title]="resolvedConfig().labels.tableAddColumnBefore"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(addColumnBeforeCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 4v16M12 4v16M19 4v16M2 8h6m-6 0 2-2m-2 2 2 2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableAddColumnAfter"
+              [title]="resolvedConfig().labels.tableAddColumnAfter"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(addColumnAfterCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 4v16M12 4v16M19 4v16m-3-8h6m0 0-2-2m2 2-2 2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableDeleteColumn"
+              [title]="resolvedConfig().labels.tableDeleteColumn"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(deleteColumnCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 4v16M12 4v16M19 4v16m-2-8h6m0 0-2-2m2 2-2 2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableMergeCells"
+              [title]="resolvedConfig().labels.tableMergeCells"
+              [disabled]="!canMergeTableCells()"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(mergeCellsCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16v14H4zM12 5v14M4 12h16M9 9l3 3 3-3" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableSplitCell"
+              [title]="resolvedConfig().labels.tableSplitCell"
+              [disabled]="!canSplitTableCell()"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(splitCellCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16v14H4zM12 5v14M4 12h16M9 9l3-3 3 3m-6 6 3 3 3-3" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableToggleHeaderRow"
+              [title]="resolvedConfig().labels.tableToggleHeaderRow"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(toggleHeaderRowCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16v14H4zM4 10h16M9 5v14m6-14v14" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.insertNestedTable"
+              [title]="resolvedConfig().labels.insertNestedTable"
+              (mousedown)="preserveSelection($event)"
+              (click)="openTableDialog()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="1" />
+                <path d="M3 9h18M3 14h18M9 4v16m6-16v16M17 1v6m-3-3h6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableDelete"
+              [title]="resolvedConfig().labels.tableDelete"
+              (mousedown)="preserveSelection($event)"
+              (click)="runTableCommand(deleteTableCommand)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16v14H4zM4 10h16M9 5v14M16 13l4 4m0-4-4 4" />
+              </svg>
+            </button>
+          </div>
+        } @else {
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--element"
+            [attr.aria-label]="resolvedConfig().labels.insertTable"
+            [title]="resolvedConfig().labels.insertTable"
+            (mousedown)="preserveSelection($event)"
+            (click)="openTableDialog()"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="3" y="4" width="18" height="16" rx="1" />
+              <path d="M3 9h18M3 14h18M9 4v16m6-16v16" />
+            </svg>
+          </button>
+        }
+      }
+      @if (resolvedConfig().features['specialCharacters']) {
+        <div class="rte-toolbar__insert-picker">
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--element rte-toolbar__button--symbol"
+            [attr.aria-label]="resolvedConfig().labels.specialCharactersLabel"
+            [title]="resolvedConfig().labels.specialCharacters"
+            aria-haspopup="true"
+            [attr.aria-expanded]="insertPicker() === 'special'"
+            (mousedown)="preserveSelection($event)"
+            (click)="toggleInsertPicker('special')"
+          >
+            Ω
+          </button>
+          @if (insertPicker() === 'special') {
+            <div
+              class="rte-insert-picker"
+              role="group"
+              [attr.aria-label]="resolvedConfig().labels.specialCharacters"
+            >
+              @for (character of specialCharacters; track character) {
+                <button
+                  type="button"
+                  class="rte-insert-picker__item rte-insert-picker__item--character"
+                  [attr.aria-label]="
+                    resolvedConfig().labels.specialCharactersLabel + ' ' + character
+                  "
+                  [title]="character"
+                  (mousedown)="preserveSelection($event)"
+                  (click)="insertCharacter(character)"
+                >
+                  {{ character }}
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+      @if (resolvedConfig().features['emoji']) {
+        <div class="rte-toolbar__insert-picker">
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--element rte-toolbar__button--symbol"
+            [attr.aria-label]="resolvedConfig().labels.emojiLabel"
+            [title]="resolvedConfig().labels.emoji"
+            aria-haspopup="true"
+            [attr.aria-expanded]="insertPicker() === 'emoji'"
+            (mousedown)="preserveSelection($event)"
+            (click)="toggleInsertPicker('emoji')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01" />
+            </svg>
+          </button>
+          @if (insertPicker() === 'emoji') {
+            <div
+              class="rte-insert-picker"
+              role="group"
+              [attr.aria-label]="resolvedConfig().labels.emoji"
+            >
+              @for (emoji of emojis; track emoji) {
+                <button
+                  type="button"
+                  class="rte-insert-picker__item rte-insert-picker__item--emoji"
+                  [attr.aria-label]="resolvedConfig().labels.emojiLabel + ' ' + emoji"
+                  [title]="emoji"
+                  (mousedown)="preserveSelection($event)"
+                  (click)="insertCharacter(emoji)"
+                >
+                  {{ emoji }}
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
       @if (
         resolvedConfig().features['alignment'] ||
         resolvedConfig().features['lists'] ||
         resolvedConfig().features['indentation'] ||
         resolvedConfig().features['lineSpacing'] ||
         resolvedConfig().features['paragraphSpacing'] ||
-        resolvedConfig().features['horizontalRule']
+        resolvedConfig().features['horizontalRule'] ||
+        resolvedConfig().features['link'] ||
+        resolvedConfig().features['image'] ||
+        resolvedConfig().features['table'] ||
+        resolvedConfig().features['specialCharacters'] ||
+        resolvedConfig().features['emoji']
       ) {
         <span class="rte-toolbar__separator" aria-hidden="true"></span>
       }
@@ -514,6 +817,229 @@
           Tx
         </button>
       }
+    </div>
+  }
+  @if (activeDialog() === 'link') {
+    <div class="rte-dialog-backdrop">
+      <section
+        class="rte-dialog"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="
+          activeLink()
+            ? resolvedConfig().labels.dialogEditLinkTitle
+            : resolvedConfig().labels.dialogLinkTitle
+        "
+      >
+        <h2>
+          {{
+            activeLink()
+              ? resolvedConfig().labels.dialogEditLinkTitle
+              : resolvedConfig().labels.dialogLinkTitle
+          }}
+        </h2>
+        <label>
+          {{ resolvedConfig().labels.dialogLinkText }}
+          <input
+            type="text"
+            [attr.aria-label]="resolvedConfig().labels.dialogLinkText"
+            [placeholder]="resolvedConfig().labels.dialogLinkTextPlaceholder"
+            [value]="linkText()"
+            (input)="onLinkInput('text', $event)"
+          />
+        </label>
+        <label>
+          {{ resolvedConfig().labels.dialogLinkUrl }}
+          <input
+            type="url"
+            [attr.aria-label]="resolvedConfig().labels.dialogLinkUrl"
+            [placeholder]="resolvedConfig().labels.dialogLinkUrlPlaceholder"
+            [value]="linkUrl()"
+            (input)="onLinkInput('url', $event)"
+          />
+        </label>
+        <label class="rte-dialog__checkbox">
+          <input
+            type="checkbox"
+            [checked]="linkOpenInNewTab()"
+            (change)="onLinkTargetChange($event)"
+          />
+          {{ resolvedConfig().labels.dialogOpenInNewTab }}
+        </label>
+        @if (linkError()) {
+          <p class="rte-dialog__error" role="alert">{{ linkError() }}</p>
+        }
+        <div class="rte-dialog__actions">
+          @if (activeLink()) {
+            <button type="button" class="rte-dialog__remove" (click)="removeLink()">
+              {{ resolvedConfig().labels.dialogRemoveLink }}
+            </button>
+          }
+          <span></span>
+          <button type="button" (click)="closeInsertDialog()">
+            {{ resolvedConfig().labels.dialogCancel }}
+          </button>
+          <button type="button" class="rte-dialog__primary" (click)="applyLink()">
+            {{ resolvedConfig().labels.dialogApply }}
+          </button>
+        </div>
+      </section>
+    </div>
+  }
+  @if (activeDialog() === 'image') {
+    <div class="rte-dialog-backdrop">
+      <section
+        class="rte-dialog"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="
+          imagePosition() !== null
+            ? resolvedConfig().labels.dialogImageEditTitle
+            : resolvedConfig().labels.dialogImageTitle
+        "
+      >
+        <h2>
+          {{
+            imagePosition() !== null
+              ? resolvedConfig().labels.dialogImageEditTitle
+              : resolvedConfig().labels.dialogImageTitle
+          }}
+        </h2>
+        <label>
+          {{ resolvedConfig().labels.dialogImageUrl }}
+          <input
+            type="url"
+            [attr.aria-label]="resolvedConfig().labels.dialogImageUrl"
+            [placeholder]="resolvedConfig().labels.dialogImageUrlPlaceholder"
+            [value]="imageSrc()"
+            (input)="onImageInput('src', $event)"
+          />
+        </label>
+        <label>
+          {{ resolvedConfig().labels.dialogImageAlt }}
+          <input
+            type="text"
+            [attr.aria-label]="resolvedConfig().labels.dialogImageAlt"
+            [value]="imageAlt()"
+            (input)="onImageInput('alt', $event)"
+          />
+          <small>{{ resolvedConfig().labels.dialogImageAltHint }}</small>
+        </label>
+        <label>
+          {{ resolvedConfig().labels.dialogImageWidth }}
+          <input
+            type="number"
+            min="40"
+            max="4000"
+            step="1"
+            [attr.aria-label]="resolvedConfig().labels.dialogImageWidth"
+            [value]="imageWidth()"
+            (input)="onImageInput('width', $event)"
+          />
+          <small>{{ resolvedConfig().labels.dialogImageWidthHint }}</small>
+        </label>
+        <label>
+          {{ resolvedConfig().labels.dialogImageAlignment }}
+          <select
+            [attr.aria-label]="resolvedConfig().labels.dialogImageAlignment"
+            [value]="imageAlignment()"
+            (change)="onImageAlignmentChange($event)"
+          >
+            <option value="left">{{ resolvedConfig().labels.tableAlignLeft }}</option>
+            <option value="center">{{ resolvedConfig().labels.tableAlignCenter }}</option>
+            <option value="right">{{ resolvedConfig().labels.tableAlignRight }}</option>
+          </select>
+        </label>
+        <label class="rte-dialog__file">
+          {{ resolvedConfig().labels.dialogImageUpload }}
+          <input
+            type="file"
+            [attr.aria-label]="resolvedConfig().labels.dialogImageUpload"
+            [attr.accept]="resolvedConfig().allowedImageTypes.join(',')"
+            [disabled]="imageUploading()"
+            (change)="onImageFileChange($event)"
+          />
+        </label>
+        @if (imageUploading()) {
+          <p>{{ resolvedConfig().labels.dialogImageUploading }}</p>
+        }
+        @if (imageError()) {
+          <p class="rte-dialog__error" role="alert">{{ imageError() }}</p>
+        }
+        <div class="rte-dialog__actions">
+          @if (imagePosition() !== null) {
+            <button type="button" class="rte-dialog__remove" (click)="removeImage()">
+              {{ resolvedConfig().labels.dialogImageRemove }}
+            </button>
+          }
+          <span></span>
+          <button type="button" [disabled]="imageUploading()" (click)="closeInsertDialog()">
+            {{ resolvedConfig().labels.dialogCancel }}
+          </button>
+          <button
+            type="button"
+            class="rte-dialog__primary"
+            [disabled]="imageUploading()"
+            (click)="applyImage()"
+          >
+            {{ resolvedConfig().labels.dialogApply }}
+          </button>
+        </div>
+      </section>
+    </div>
+  }
+  @if (activeDialog() === 'table') {
+    <div class="rte-dialog-backdrop">
+      <section
+        class="rte-dialog"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="resolvedConfig().labels.dialogTableTitle"
+      >
+        <h2>{{ resolvedConfig().labels.dialogTableTitle }}</h2>
+        <label>
+          {{ resolvedConfig().labels.dialogTableRows }}
+          <input
+            type="number"
+            min="1"
+            max="20"
+            [attr.aria-label]="resolvedConfig().labels.dialogTableRows"
+            [value]="tableRows()"
+            (input)="onTableDimensionChange('rows', $event)"
+          />
+        </label>
+        <label>
+          {{ resolvedConfig().labels.dialogTableColumns }}
+          <input
+            type="number"
+            min="1"
+            max="20"
+            [attr.aria-label]="resolvedConfig().labels.dialogTableColumns"
+            [value]="tableColumns()"
+            (input)="onTableDimensionChange('columns', $event)"
+          />
+        </label>
+        <label class="rte-dialog__checkbox">
+          <input
+            type="checkbox"
+            [checked]="tableHeaderRow()"
+            (change)="onTableHeaderChange($event)"
+          />
+          {{ resolvedConfig().labels.dialogTableHeaderRow }}
+        </label>
+        @if (tableError()) {
+          <p class="rte-dialog__error" role="alert">{{ tableError() }}</p>
+        }
+        <div class="rte-dialog__actions">
+          <span></span>
+          <button type="button" (click)="closeInsertDialog()">
+            {{ resolvedConfig().labels.dialogCancel }}
+          </button>
+          <button type="button" class="rte-dialog__primary" (click)="applyTableDialog()">
+            {{ resolvedConfig().labels.dialogApply }}
+          </button>
+        </div>
+      </section>
     </div>
   }
   <div
