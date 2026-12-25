@@ -1,17 +1,36 @@
 <main class="demo-page">
   <header class="demo-header">
-    <p class="demo-eyebrow">OPEN SOURCE ANGULAR COMPONENT</p>
+    <p class="demo-eyebrow">CONTENT MANAGEMENT DEMO</p>
     <h1>Rich Text Editor</h1>
     <p class="demo-description">
-      A clean starting point for writing. Format text, edit freely, and undo or redo whenever you
-      need.
+      Edit and format content, save it on demand, or let autosave persist changes after 1.2 seconds.
     </p>
   </header>
 
   <section class="demo-editor">
-    <rte-rich-text-editor [(value)]="content" [config]="editorConfig" />
+    <rte-rich-text-editor
+      [(value)]="content"
+      [config]="editorConfig"
+      (saveRequested)="onSaveRequested($event)"
+    />
     <p class="demo-note">
-      Your content updates as you type. Keyboard shortcuts: Ctrl/⌘+B, Ctrl/⌘+I, Ctrl/⌘+Z.
+      Save emits HTML, JSON, text, counts, and a timestamp. Cancel restores the initial or most
+      recently saved content. The demo adapter keeps saves in memory only.
     </p>
+    @if (latestSavePayload(); as saved) {
+      <details class="demo-output">
+        <summary>Latest save output</summary>
+        <h2>HTML</h2>
+        <pre>{{ saved.html }}</pre>
+        <h2>JSON document</h2>
+        <pre>{{ formatJson(saved.json) }}</pre>
+        <h2>Text</h2>
+        <pre>{{ saved.text }}</pre>
+        <p>
+          {{ saved.wordCount }} words · {{ saved.characterCount }} characters · Saved
+          {{ saved.savedAt }}
+        </p>
+      </details>
+    }
   </section>
 </main>

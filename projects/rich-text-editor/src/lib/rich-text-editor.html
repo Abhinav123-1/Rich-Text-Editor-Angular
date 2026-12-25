@@ -1,9 +1,19 @@
-<section class="rte-editor" [class.rte-editor--dark]="resolvedConfig().theme === 'dark'">
+<section
+  class="rte-editor"
+  [class.rte-editor--dark]="resolvedConfig().theme === 'dark'"
+  [class.rte-editor--fullscreen]="fullscreen()"
+  [class.rte-editor--disabled]="resolvedConfig().disabled"
+  [class.rte-editor--read-only]="resolvedConfig().readOnly"
+  [attr.aria-disabled]="resolvedConfig().disabled"
+>
   @if (resolvedConfig().toolbar) {
     <div
       class="rte-toolbar"
       role="toolbar"
       [attr.aria-label]="resolvedConfig().labels.toolbarLabel"
+      [attr.aria-disabled]="resolvedConfig().disabled || resolvedConfig().readOnly"
+      [attr.inert]="resolvedConfig().disabled || resolvedConfig().readOnly ? '' : null"
+      (mouseover)="ensureToolbarTooltip($event)"
     >
       @if (resolvedConfig().features['headings']) {
         <div
@@ -853,7 +863,142 @@
           Tx
         </button>
       }
+      @if (resolvedConfig().features['search']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--search"
+          [attr.aria-label]="resolvedConfig().labels.search"
+          [title]="resolvedConfig().labels.search"
+          [attr.aria-expanded]="searchOpen()"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleSearch()"
+        >
+          Find
+        </button>
+      }
+      @if (resolvedConfig().features['fullscreen']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--fullscreen"
+          [class.rte-toolbar__button--active]="fullscreen()"
+          [attr.aria-label]="
+            fullscreen()
+              ? resolvedConfig().labels.exitFullscreen
+              : resolvedConfig().labels.fullscreen
+          "
+          [attr.aria-pressed]="fullscreen()"
+          [title]="
+            fullscreen()
+              ? resolvedConfig().labels.exitFullscreen
+              : resolvedConfig().labels.fullscreen
+          "
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleFullscreen()"
+        >
+          <span aria-hidden="true">{{ fullscreen() ? '↙' : '⛶' }}</span>
+        </button>
+      }
     </div>
+  }
+  @if (searchOpen()) {
+    <section class="rte-search-panel" [attr.aria-label]="resolvedConfig().labels.search">
+      <div class="rte-search-panel__row">
+        <input
+          type="search"
+          class="rte-search-panel__input"
+          [attr.aria-label]="resolvedConfig().labels.searchPlaceholder"
+          [placeholder]="resolvedConfig().labels.searchPlaceholder"
+          [value]="searchQuery()"
+          (input)="onSearchQueryInput($event)"
+        />
+        <span class="rte-search-panel__count" aria-live="polite">
+          @if (searchMatchCount() === 0) {
+            {{ resolvedConfig().labels.noResults }}
+          } @else {
+            {{ searchPosition() }} / {{ searchMatchCount() }}
+            {{ resolvedConfig().labels.searchResults }}
+          }
+        </span>
+        <button
+          type="button"
+          class="rte-search-panel__button"
+          [attr.aria-label]="resolvedConfig().labels.findPrevious"
+          [title]="resolvedConfig().labels.findPrevious"
+          (click)="navigateSearch(-1)"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          class="rte-search-panel__button"
+          [attr.aria-label]="resolvedConfig().labels.findNext"
+          [title]="resolvedConfig().labels.findNext"
+          (click)="navigateSearch(1)"
+        >
+          ↓
+        </button>
+      </div>
+      <div class="rte-search-panel__row">
+        <input
+          type="text"
+          class="rte-search-panel__input"
+          [disabled]="resolvedConfig().readOnly || resolvedConfig().disabled"
+          [attr.aria-label]="resolvedConfig().labels.replacePlaceholder"
+          [placeholder]="resolvedConfig().labels.replacePlaceholder"
+          [value]="replaceText()"
+          (input)="onReplaceTextInput($event)"
+        />
+        <button
+          type="button"
+          class="rte-search-panel__button"
+          [disabled]="
+            searchMatchCount() === 0 || resolvedConfig().readOnly || resolvedConfig().disabled
+          "
+          (click)="replaceSearchMatch()"
+        >
+          {{ resolvedConfig().labels.replace }}
+        </button>
+        <button
+          type="button"
+          class="rte-search-panel__button"
+          [disabled]="
+            searchMatchCount() === 0 || resolvedConfig().readOnly || resolvedConfig().disabled
+          "
+          (click)="replaceAllSearchMatches()"
+        >
+          {{ resolvedConfig().labels.replaceAll }}
+        </button>
+        <button
+          type="button"
+          class="rte-search-panel__button"
+          [attr.aria-label]="resolvedConfig().labels.closeSearch"
+          [title]="resolvedConfig().labels.closeSearch"
+          (click)="closeSearch()"
+        >
+          ×
+        </button>
+      </div>
+      <div class="rte-search-panel__options">
+        <label>
+          <input
+            type="checkbox"
+            [attr.aria-label]="resolvedConfig().labels.matchCase"
+            [checked]="searchMatchCase()"
+            (change)="onSearchOptionChange('matchCase', $event)"
+          />
+          {{ resolvedConfig().labels.matchCase }}
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            [attr.aria-label]="resolvedConfig().labels.wholeWord"
+            [checked]="searchWholeWord()"
+            (change)="onSearchOptionChange('wholeWord', $event)"
+          />
+          {{ resolvedConfig().labels.wholeWord }}
+        </label>
+      </div>
+    </section>
   }
   @if (activeDialog() === 'link') {
     <div class="rte-dialog-backdrop">
@@ -1078,10 +1223,137 @@
       </section>
     </div>
   }
+  @if (contextMenuOpen()) {
+    <div
+      class="rte-context-menu"
+      role="menu"
+      [attr.aria-label]="resolvedConfig().labels.contextMenu"
+      [style.left.px]="contextMenuPosition().left"
+      [style.top.px]="contextMenuPosition().top"
+      (mousedown)="$event.preventDefault()"
+      (keydown)="onContextMenuKeydown($event)"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        [disabled]="
+          !contextSelectionAvailable() || resolvedConfig().disabled || resolvedConfig().readOnly
+        "
+        (click)="runContextMenuAction('cut')"
+      >
+        {{ resolvedConfig().labels.cut }}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        [disabled]="!contextSelectionAvailable() || resolvedConfig().disabled"
+        (click)="runContextMenuAction('copy')"
+      >
+        {{ resolvedConfig().labels.copy }}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        [disabled]="resolvedConfig().readOnly || resolvedConfig().disabled"
+        (click)="runContextMenuAction('paste')"
+      >
+        {{ resolvedConfig().labels.paste }}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        [disabled]="resolvedConfig().readOnly || resolvedConfig().disabled"
+        (click)="runContextMenuAction('pastePlain')"
+      >
+        {{ resolvedConfig().labels.pastePlain }}
+      </button>
+      <button type="button" role="menuitem" (click)="runContextMenuAction('selectAll')">
+        {{ resolvedConfig().labels.selectAll }}
+      </button>
+    </div>
+  }
   <div
     #editorHost
     class="rte-content"
-    (focusout)="captureToolbarSelection()"
+    (focusout)="onEditorFocusOut()"
     (mousedown)="clearToolbarSelection()"
+    (contextmenu)="openContextMenu($event)"
   ></div>
+  <div class="rte-editor__meta">
+    @if (resolvedConfig().readOnly) {
+      <span class="rte-editor__read-only">{{ resolvedConfig().labels.readOnlyBadge }}</span>
+    }
+    @if (resolvedConfig().showCounts) {
+      <span class="rte-editor__counts" aria-live="polite">
+        {{ wordCount() }} {{ resolvedConfig().labels.words }} · {{ characterCount() }}
+        {{ resolvedConfig().labels.characters }}
+      </span>
+    }
+  </div>
+  @if (validationMessage()) {
+    <p class="rte-validation-message" [id]="validationMessageId" role="alert">
+      {{ validationMessage() }}
+    </p>
+  }
+  @if (clipboardError()) {
+    <p class="rte-clipboard-error" role="alert">{{ clipboardError() }}</p>
+  }
+  @if (
+    resolvedConfig().saveAction || resolvedConfig().cancelAction || resolvedConfig().persistence
+  ) {
+    <footer
+      class="rte-actions"
+      [attr.aria-label]="resolvedConfig().labels.statusLabel"
+      [attr.inert]="resolvedConfig().disabled ? '' : null"
+    >
+      @if (resolvedConfig().persistence) {
+        @if (saveStatus() === 'error') {
+          <span class="rte-actions__status rte-actions__status--error" role="alert">
+            {{ saveError() }}
+          </span>
+        } @else {
+          <span class="rte-actions__status" aria-live="polite">
+            @switch (saveStatus()) {
+              @case ('saving') {
+                {{ resolvedConfig().labels.saving }}
+              }
+              @case ('pending') {
+                {{ resolvedConfig().labels.pendingSave }}
+              }
+              @case ('unsaved') {
+                {{ resolvedConfig().labels.unsaved }}
+              }
+              @default {
+                {{ resolvedConfig().labels.saved }}
+              }
+            }
+          </span>
+        }
+      } @else {
+        <span class="rte-actions__status" aria-live="polite">
+          @if (saveStatus() === 'unsaved') {
+            {{ resolvedConfig().labels.unsaved }}
+          } @else {
+            {{ resolvedConfig().labels.saved }}
+          }
+        </span>
+      }
+      <span class="rte-actions__spacer"></span>
+      @if (resolvedConfig().cancelAction) {
+        <button type="button" class="rte-actions__button" (click)="cancelContent()">
+          {{ resolvedConfig().labels.cancel }}
+        </button>
+      }
+      @if (resolvedConfig().saveAction) {
+        <button
+          type="button"
+          class="rte-actions__button rte-actions__button--primary"
+          [disabled]="saveStatus() === 'saving'"
+          (click)="saveContent()"
+        >
+          {{ resolvedConfig().labels.save }}
+        </button>
+      }
+    </footer>
+  }
 </section>

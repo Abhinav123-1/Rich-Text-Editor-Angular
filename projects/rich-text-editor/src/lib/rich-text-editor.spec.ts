@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 
 import { RichTextEditor } from './rich-text-editor';
+import type { EditorSavePayload, RteDocument } from './models';
 
 function selectEditorText(editor: HTMLElement, paragraphIndex = 0): void {
   const paragraph = editor.querySelectorAll('p')[paragraphIndex];
@@ -29,6 +31,29 @@ function selectEditorParagraphRange(editor: HTMLElement): void {
   window.getSelection()?.removeAllRanges();
   window.getSelection()?.addRange(range);
   document.dispatchEvent(new Event('selectionchange'));
+}
+
+function dispatchPaste(
+  editor: HTMLElement,
+  clipboard: { html?: string; text?: string; items?: DataTransferItem[] },
+  shiftKey = false,
+): void {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    clipboardData: {
+      value: {
+        items: clipboard.items ?? [],
+        getData: (type: string) =>
+          type === 'text/html'
+            ? (clipboard.html ?? '')
+            : type === 'text/plain'
+              ? (clipboard.text ?? '')
+              : '',
+      },
+    },
+    shiftKey: { value: shiftKey },
+  });
+  editor.dispatchEvent(event);
 }
 
 describe('RichTextEditor', () => {
@@ -750,9 +775,7 @@ describe('RichTextEditor', () => {
     ).click();
     fixture.detectChanges();
     expect(content.querySelectorAll('table tr:first-child th')).toHaveLength(4);
-    (
-      fixture.nativeElement.querySelector('[aria-label="Delete row"]') as HTMLButtonElement
-    ).click();
+    (fixture.nativeElement.querySelector('[aria-label="Delete row"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(content.querySelectorAll('table tr')).toHaveLength(3);
   });
@@ -770,6 +793,117 @@ describe('RichTextEditor', () => {
     fixture.detectChanges();
 
     expect(content.querySelector('td strong')?.textContent).toBe('Cell text');
+  });
+
+  it('saves a payload and restores the last saved content when cancelled', async () => {
+    fixture.componentRef.setInput('config', {
+      actions: { save: true, cancel: true },
+    });
+    component.value.set('<p>Save me</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const saved: EditorSavePayload[] = [];
+    component.saveRequested.subscribe((payload) => saved.push(payload));
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (fixture.nativeElement.querySelector('[aria-label="Bold"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (
+      fixture.nativeElement.querySelector('.rte-actions__button--primary') as HTMLButtonElement
+    ).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.html).toContain('<strong>Save me</strong>');
+    expect(saved[0]?.json.version).toBe(1);
+    expect(saved[0]?.text).toBe('Save me');
+    expect(saved[0]?.wordCount).toBe(2);
+    expect(saved[0]?.characterCount).toBe(7);
+    expect(saved[0]?.savedAt).toBeTruthy();
+
+    selectEditorText(content);
+    (fixture.nativeElement.querySelector('[aria-label="Bold"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(content.querySelector('strong')).toBeNull();
+    (
+      fixture.nativeElement.querySelector(
+        '.rte-actions__button:not(.rte-actions__button--primary)',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(content.querySelector('strong')?.textContent).toBe('Save me');
+  });
+
+  it('autosaves after the configured debounce and exposes persistence errors', async () => {
+    const save = vi.fn(async (_payload: EditorSavePayload) => {});
+    fixture.componentRef.setInput('config', {
+      actions: { save: true },
+      persistence: { save, autosave: true, delayMs: 5 },
+    });
+    component.value.set('<p>Autosave me</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (fixture.nativeElement.querySelector('[aria-label="Bold"]') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await fixture.whenStable();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0].html).toContain('<strong>Autosave me</strong>');
+    expect(component.saveStatus()).toBe('saved');
+
+    fixture.componentRef.setInput('config', {
+      actions: { save: true },
+      persistence: {
+        save: async () => {
+          throw new Error('Storage unavailable');
+        },
+      },
+    });
+    await component.saveContent();
+    fixture.detectChanges();
+    expect(component.saveStatus()).toBe('error');
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'Storage unavailable',
+    );
+  });
+
+  it('loads and emits versioned JSON documents while retaining formatting', async () => {
+    fixture.componentRef.setInput('config', { outputFormat: 'json' });
+    const savedDocument: RteDocument = {
+      version: 1,
+      doc: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Formatted', marks: [{ type: 'strong' }] }],
+          },
+        ],
+      },
+    };
+    component.writeValue(savedDocument);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    expect(content.querySelector('strong')?.textContent).toBe('Formatted');
+
+    selectEditorText(content);
+    (fixture.nativeElement.querySelector('[aria-label="Italic"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const output = component.value();
+    expect(typeof output).toBe('object');
+    if (typeof output === 'string') throw new Error('Expected the editor to emit JSON.');
+    expect(output.doc.content?.[0]?.content?.[0]?.marks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'strong' }), { type: 'em' }]),
+    );
   });
 
   it('resizes a table row by dragging its bottom border', async () => {
@@ -867,5 +1001,211 @@ describe('RichTextEditor', () => {
     ).click();
     fixture.detectChanges();
     expect(content.textContent).toContain('😀');
+  });
+
+  it('sanitizes rich clipboard HTML and preserves supported formatting', async () => {
+    component.value.set('<p>Replace this</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+
+    dispatchPaste(content, {
+      html: '<p><b>Rich</b><span style="color: red; background-image: url(javascript:bad)"> text</span><script>bad()</script></p>',
+      text: 'Rich text',
+    });
+    fixture.detectChanges();
+
+    expect(content.querySelector('strong')?.textContent).toBe('Rich');
+    expect(content.querySelector('script')).toBeNull();
+    expect(content.innerHTML).not.toContain('background-image');
+    expect(content.textContent).toContain('Rich text');
+  });
+
+  it('uses plain clipboard text when the browser requests a plain-text paste', async () => {
+    component.value.set('<p>Replace this</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+
+    content.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    dispatchPaste(content, { html: '<p><strong>Rich</strong></p>', text: 'Plain text' }, true);
+    fixture.detectChanges();
+
+    expect(content.textContent).toBe('Plain text');
+    expect(content.querySelector('strong')).toBeNull();
+  });
+
+  it('pastes validated clipboard images through the configured image upload adapter', async () => {
+    const imageUpload = vi.fn(async () => 'https://example.com/pasted.png');
+    fixture.componentRef.setInput('config', { imageUpload });
+    component.value.set('<p>Replace this</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+
+    const file = new File(
+      [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])],
+      'pasted.png',
+      { type: 'image/png' },
+    );
+    const item = {
+      kind: 'file',
+      type: 'image/png',
+      getAsFile: () => file,
+    } as DataTransferItem;
+    dispatchPaste(content, { items: [item] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fixture.detectChanges();
+
+    expect(imageUpload).toHaveBeenCalledWith(file);
+    expect(component.clipboardError()).toBe('');
+    expect(component.value()).toContain('pasted.png');
+    expect(content.querySelector('img[src]')?.getAttribute('src')).toBe(
+      'https://example.com/pasted.png',
+    );
+  });
+
+  it('finds, filters, navigates, and replaces individual or all matches', async () => {
+    component.value.set('<p>cat catalog cat</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    component.toggleSearch();
+    fixture.detectChanges();
+
+    const search = fixture.nativeElement.querySelector(
+      'input[aria-label="Find in document"]',
+    ) as HTMLInputElement;
+    search.value = 'cat';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.searchMatchCount()).toBe(3);
+
+    const wholeWord = fixture.nativeElement.querySelector(
+      'input[type="checkbox"][aria-label="Whole words"]',
+    ) as HTMLInputElement;
+    wholeWord.checked = true;
+    wholeWord.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.searchMatchCount()).toBe(2);
+
+    component.navigateSearch(1);
+    expect(component.activeSearchMatch()).toBe(0);
+    const replacement = fixture.nativeElement.querySelector(
+      'input[aria-label="Replace with…"]',
+    ) as HTMLInputElement;
+    replacement.value = 'dog';
+    replacement.dispatchEvent(new Event('input', { bubbles: true }));
+    component.replaceSearchMatch();
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement).textContent,
+    ).toBe('dog catalog cat');
+    expect(component.searchMatchCount()).toBe(1);
+
+    component.replaceAllSearchMatches();
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement).textContent,
+    ).toBe('dog catalog dog');
+    expect(component.searchMatchCount()).toBe(0);
+  });
+
+  it('shows live counts and configurable validation messages', async () => {
+    fixture.componentRef.setInput('config', {
+      showCounts: true,
+      required: true,
+      minLength: 3,
+      maxLength: 5,
+    });
+    component.value.set('<p>two words</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.rte-editor__counts')?.textContent).toContain(
+      '2 Words · 9 Characters',
+    );
+    component.onEditorFocusOut();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'no more than 5 characters',
+    );
+
+    component.value.set('<p></p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'required',
+    );
+    expect(
+      fixture.nativeElement.querySelector('[role="textbox"]')?.getAttribute('aria-invalid'),
+    ).toBe('true');
+  });
+
+  it('supports read-only and disabled modes without accepting editor input', async () => {
+    component.value.set('<p>Protected text</p>');
+    await fixture.whenStable();
+    fixture.componentRef.setInput('config', { readOnly: true });
+    fixture.detectChanges();
+
+    const editor = fixture.nativeElement.querySelector('[role="textbox"]') as HTMLElement;
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+    expect(editor.getAttribute('aria-readonly')).toBe('true');
+    expect(fixture.nativeElement.querySelector('.rte-editor__read-only')?.textContent).toContain(
+      'Read only',
+    );
+    expect(fixture.nativeElement.querySelector('[role="toolbar"]')?.hasAttribute('inert')).toBe(
+      true,
+    );
+    fixture.componentRef.setInput('config', { disabled: true });
+    fixture.detectChanges();
+    expect(editor.getAttribute('aria-disabled')).toBe('true');
+    expect(fixture.nativeElement.querySelector('.rte-editor')?.getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+  });
+
+  it('opens the context menu and toggles fullscreen with Escape support', async () => {
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    const contextMenuEvent = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 80,
+      clientY: 90,
+    });
+    content.dispatchEvent(contextMenuEvent);
+    fixture.detectChanges();
+
+    expect(contextMenuEvent.defaultPrevented).toBe(true);
+    expect(fixture.nativeElement.querySelector('[role="menu"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="menuitem"]')?.textContent).toContain('Cut');
+
+    const fullscreenButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Full screen"]',
+    ) as HTMLButtonElement;
+    expect(fullscreenButton.title).toBe('Full screen');
+    fullscreenButton.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.rte-editor--fullscreen')).not.toBeNull();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.rte-editor--fullscreen')).toBeNull();
+  });
+
+  it('adds native tooltips to toolbar controls without one', () => {
+    const toolbar = fixture.nativeElement.querySelector('[role="toolbar"]') as HTMLElement;
+    for (const control of toolbar.querySelectorAll<HTMLElement>('[aria-label]')) {
+      expect(control.title).toBeTruthy();
+    }
   });
 });

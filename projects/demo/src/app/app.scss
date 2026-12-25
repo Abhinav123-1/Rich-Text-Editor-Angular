@@ -54,6 +54,50 @@
   line-height: 1.5;
 }
 
+.demo-output {
+  margin: 22px 4px 4px;
+  padding-top: 16px;
+  border-top: 1px solid #e6e9ef;
+}
+
+.demo-output summary {
+  color: #34415b;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.demo-output h2 {
+  margin: 18px 0 6px;
+  color: #536078;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.demo-output pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  color: #27344a;
+  background: #f5f7fb;
+  border: 1px solid #e6e9ef;
+  border-radius: 8px;
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.demo-output p {
+  color: #758096;
+  font-size: 12px;
+}
+
 @media (max-width: 560px) {
   .demo-page {
     width: min(100% - 24px, 880px);

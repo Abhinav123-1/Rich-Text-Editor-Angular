@@ -34,7 +34,15 @@ The full preset also supports inserting, editing, and removing links; inserting 
 
 Provide `imageUpload` in the editor config to upload selected files to your own service. The adapter receives a `File` and may return an image URL or an object containing `url` and optional `alt`, `width`, `align`, and `title` attributes. Without an upload adapter, accepted image files are embedded as data URLs. Configure `allowedImageTypes` and `maxImageSizeBytes` to control accepted uploads.
 
-Use the optional `config` input to set the `placeholder`, `ariaLabel`, `theme` (`light` or `dark`), toolbar visibility, and available features. Global defaults can be provided with `provideRichTextEditor`.
+Content is HTML by default. Set `outputFormat` to `json` to bind a versioned `RteDocument`, or to `text` for plain text. The editor accepts HTML strings or versioned documents through its `value` model and `writeValue`. Enable `actions.save` and `actions.cancel` to show footer actions; `(saveRequested)` emits HTML, JSON, text, counts, and a timestamp, and `(cancelRequested)` notifies the host when the editor restores its initial or last-saved content. Provide `persistence.save` to persist payloads directly. Set `persistence.autosave` and optionally `delayMs` to debounce automatic saves; save failures are displayed in the editor status.
+
+Clipboard copy and paste use the browser's native shortcuts and preserve supported editor formatting. Pasted HTML, including content copied from Word or Google Docs, is sanitized and reduced to supported elements and styles. Use Ctrl/⌘+Shift+V to paste plain text. Clipboard image files are validated and inserted using the configured `imageUpload` adapter, or embedded as data URLs when no adapter is provided.
+
+The `search` feature opens Find and Replace from the toolbar. It highlights matches, supports previous/next navigation, match-case and whole-word options, and can replace the selected match or all matches.
+
+The toolbar reflows on narrow screens and exposes native hover tooltips. Fullscreen mode can be entered from the toolbar and exited with Escape. Right-click inside the editor for Cut, Copy, Paste, Paste as plain text, and Select all; clipboard permission failures are announced in the editor.
+
+Use the optional `config` input to set the `placeholder`, `ariaLabel`, `theme` (`light` or `dark`), toolbar visibility, and available features. Word and character counts are shown by default and can be hidden with `showCounts: false`. Set `readOnly` to allow selection and copying without editing, or `disabled` to disable editing and toolbar interaction. Optional `required`, `minLength`, and `maxLength` constraints display accessible validation messages after the editor loses focus. Global defaults can be provided with `provideRichTextEditor`.
 
 The package also exports document serialization helpers and document/configuration types. Client-side sanitization improves safety but does not replace server-side sanitization before storing or rendering user content.
 

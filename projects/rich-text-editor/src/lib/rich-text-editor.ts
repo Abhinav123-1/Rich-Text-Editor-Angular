@@ -11,12 +11,20 @@ import {
   effect,
   inject,
   input,
+  output,
   PLATFORM_ID,
   model,
   signal,
 } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { baseKeymap, createParagraphNear, lift, toggleMark, wrapIn } from 'prosemirror-commands';
+import {
+  baseKeymap,
+  createParagraphNear,
+  lift,
+  selectAll,
+  toggleMark,
+  wrapIn,
+} from 'prosemirror-commands';
 import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import {
@@ -36,12 +44,19 @@ import {
   toggleHeaderRow,
 } from 'prosemirror-tables';
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
-import type { Attrs, Mark as ProseMirrorMark, Node as ProseMirrorNode } from 'prosemirror-model';
+import {
+  Fragment,
+  Slice,
+  type Attrs,
+  type Mark as ProseMirrorMark,
+  type Node as ProseMirrorNode,
+} from 'prosemirror-model';
 import {
   EditorState,
   NodeSelection,
   Plugin,
   Selection,
+  TextSelection,
   type Command,
   type SelectionBookmark,
 } from 'prosemirror-state';
@@ -64,14 +79,29 @@ import {
   sanitizeTableRowHeight,
   type BlockAttrs,
 } from './schema';
-import { fileToDataUrl, normalizeImageSrc, normalizeLinkUrl, validateImageFile } from './sanitize';
-import { documentNodeToHtml, valueToDocumentNode } from './serialization';
+import {
+  fileToDataUrl,
+  normalizeImageSrc,
+  normalizeLinkUrl,
+  sanitizeHtml,
+  validateImageFile,
+} from './sanitize';
+import {
+  documentNodeToHtml,
+  documentNodeToJson,
+  documentNodeToText,
+  documentToFormat,
+  getDocumentCounts,
+  valueToDocumentNode,
+} from './serialization';
 import {
   FONT_FAMILIES,
   FONT_SIZES,
   LINE_HEIGHTS,
   PARAGRAPH_SPACINGS,
   type EditorAlignment,
+  type EditorSavePayload,
+  type EditorValue,
   type ImageAlignment,
   type ImageUploadResult,
   type RichTextEditorConfig,
@@ -88,6 +118,64 @@ type InsertPicker = 'special' | 'emoji' | null;
 const MIN_TABLE_ROW_HEIGHT = 24;
 const MAX_TABLE_ROW_HEIGHT = 4000;
 const TABLE_ROW_RESIZE_HANDLE_HEIGHT = 6;
+const SEARCH_WORD_CHARACTER = /[\p{L}\p{N}_]/u;
+let nextEditorInstanceId = 0;
+
+interface SearchRange {
+  from: number;
+  to: number;
+}
+
+function isWordCharacterAt(text: string, index: number): boolean {
+  if (index < 0 || index >= text.length) return false;
+  const character = String.fromCodePoint(text.codePointAt(index) ?? 0);
+  return SEARCH_WORD_CHARACTER.test(character);
+}
+
+function findSearchRanges(
+  doc: ProseMirrorNode,
+  query: string,
+  matchCase: boolean,
+  wholeWord: boolean,
+): SearchRange[] {
+  if (!query) return [];
+  const needle = query;
+  const matches: SearchRange[] = [];
+
+  doc.descendants((block, blockPosition) => {
+    if (!block.isTextblock) return;
+
+    let text = '';
+    const positions: number[] = [];
+    block.forEach((child, offset) => {
+      const position = blockPosition + 1 + offset;
+      if (child.isText) {
+        const content = child.text ?? '';
+        text += content;
+        for (let index = 0; index < content.length; index++) positions.push(position + index);
+      } else if (child.isInline) {
+        text += '\n';
+        positions.push(position);
+      }
+    });
+
+    const matcher = new RegExp(
+      needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      matchCase ? 'gu' : 'giu',
+    );
+    for (const result of text.matchAll(matcher)) {
+      const index = result.index;
+      const end = index + result[0].length;
+      const isWholeWord =
+        !wholeWord || (!isWordCharacterAt(text, index - 1) && !isWordCharacterAt(text, end));
+      if (isWholeWord && positions[index] !== undefined && positions[end - 1] !== undefined) {
+        matches.push({ from: positions[index], to: positions[end - 1] + 1 });
+      }
+    }
+  });
+
+  return matches;
+}
 
 const COLOR_PALETTE = [
   '#000000',
@@ -370,8 +458,12 @@ function tableRowResizing(): Plugin {
 export class RichTextEditor implements AfterViewInit {
   @ViewChild('editorHost', { static: true }) private editorHost!: ElementRef<HTMLElement>;
 
-  readonly value = model('');
+  readonly editorId = `rte-editor-${++nextEditorInstanceId}`;
+  readonly validationMessageId = `${this.editorId}-validation`;
+  readonly value = model<EditorValue>('');
   readonly config = input<RichTextEditorConfig>({});
+  readonly saveRequested = output<EditorSavePayload>();
+  readonly cancelRequested = output<void>();
   private readonly platformId = inject(PLATFORM_ID);
   private readonly applicationConfig = inject(RICH_TEXT_EDITOR_CONFIG, { optional: true });
   readonly resolvedConfig = computed(() =>
@@ -459,6 +551,29 @@ export class RichTextEditor implements AfterViewInit {
   readonly maxIndentLevel = MAX_INDENT_LEVEL;
   readonly canUndo = signal(false);
   readonly canRedo = signal(false);
+  readonly saveStatus = signal<'saved' | 'pending' | 'saving' | 'unsaved' | 'error'>('saved');
+  readonly saveError = signal('');
+  readonly clipboardError = signal('');
+  readonly searchOpen = signal(false);
+  readonly searchQuery = signal('');
+  readonly replaceText = signal('');
+  readonly searchMatchCase = signal(false);
+  readonly searchWholeWord = signal(false);
+  readonly searchMatchCount = signal(0);
+  readonly activeSearchMatch = signal(-1);
+  readonly wordCount = signal(0);
+  readonly characterCount = signal(0);
+  readonly fullscreen = signal(false);
+  readonly validationMessage = signal('');
+  readonly validationTouched = signal(false);
+  readonly contextMenuOpen = signal(false);
+  readonly contextMenuPosition = signal({ left: 0, top: 0 });
+  readonly contextSelectionAvailable = signal(false);
+  readonly searchPosition = computed(() =>
+    this.searchMatchCount() === 0 || this.activeSearchMatch() < 0
+      ? 0
+      : this.activeSearchMatch() + 1,
+  );
 
   readonly undoCommand = undo;
   readonly redoCommand = redo;
@@ -476,14 +591,19 @@ export class RichTextEditor implements AfterViewInit {
   private readonly destroyRef = inject(DestroyRef);
   private editorView: EditorView | null = null;
   private toolbarSelection: SelectionBookmark | null = null;
-  private lastEditorValue: string | null = null;
+  private lastEditorValue: EditorValue | null = null;
+  private lastSavedDocument: ReturnType<typeof documentNodeToJson> | null = null;
+  private contentRevision = 0;
+  private autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private saveQueue: Promise<void> = Promise.resolve();
   private readonly syncExternalValue = effect(() => {
     const value = this.value();
     const view = this.editorView;
     if (!view || value === this.lastEditorValue) return;
 
     this.lastEditorValue = value;
-    const document = valueToDocumentNode(value, 'html');
+    const format = this.resolvedConfig().outputFormat ?? 'html';
+    const document = valueToDocumentNode(value, format);
     if (document.eq(view.state.doc)) return;
 
     const transaction = view.state.tr
@@ -492,12 +612,29 @@ export class RichTextEditor implements AfterViewInit {
     if (this.toolbarSelection) {
       this.toolbarSelection = this.toolbarSelection.map(transaction.mapping);
     }
-    view.updateState(view.state.apply(transaction));
-    this.updateToolbarState(view.state);
+    const nextState = view.state.apply(transaction);
+    if (this.searchOpen()) this.syncSearchState(nextState);
+    view.updateState(nextState);
+    this.updateToolbarState(nextState);
+    this.syncDocumentMetrics(nextState);
+    this.lastSavedDocument = documentNodeToJson(document);
+    this.contentRevision++;
+    this.clearAutosaveTimer();
+    this.saveError.set('');
+    this.saveStatus.set('saved');
+  });
+  private readonly syncRuntimeConfig = effect(() => {
+    const config = this.resolvedConfig();
+    const view = this.editorView;
+    if (!view) return;
+    this.applyEditorMode(view);
+    if (!config.features['fullscreen']) this.fullscreen.set(false);
+    this.syncDocumentMetrics(view.state);
   });
 
   constructor() {
     this.destroyRef.onDestroy(() => {
+      this.clearAutosaveTimer();
       this.editorView?.destroy();
       this.editorView = null;
     });
@@ -541,11 +678,27 @@ export class RichTextEditor implements AfterViewInit {
     plugins.push(keymap(baseKeymap));
     if (config.features['table']) plugins.push(tableEditing());
     plugins.push(this.placeholderPlugin(config.placeholder || config.labels.placeholderDefault));
+    plugins.push(
+      new Plugin({
+        props: {
+          transformPastedHTML: (html) => sanitizeHtml(html),
+          handlePaste: (view, event, _slice, forcedPlain) => {
+            if (this.resolvedConfig().readOnly || this.resolvedConfig().disabled) {
+              event?.preventDefault();
+              return true;
+            }
+            if (forcedPlain || !event) return false;
+            return this.handleClipboardImagePaste(view, event);
+          },
+        },
+      }),
+    );
+    if (config.features['search']) plugins.push(this.searchPlugin());
 
     this.editorView = new EditorView(this.editorHost.nativeElement, {
       state: EditorState.create({
         schema: editorSchema,
-        doc: valueToDocumentNode(this.value(), 'html'),
+        doc: valueToDocumentNode(this.value(), config.outputFormat ?? 'html'),
         plugins,
       }),
       attributes: {
@@ -553,7 +706,18 @@ export class RichTextEditor implements AfterViewInit {
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-label': config.ariaLabel,
+        'aria-readonly': String(config.readOnly),
+        'aria-disabled': String(config.disabled),
         'data-placeholder': config.placeholder || config.labels.placeholderDefault,
+      },
+      editable: () => !this.resolvedConfig().readOnly && !this.resolvedConfig().disabled,
+      handleKeyDown: (_view, event) => this.handleEditorKeyDown(event),
+      handleDOMEvents: {
+        cut: (_view, event) => {
+          if (!this.resolvedConfig().readOnly && !this.resolvedConfig().disabled) return false;
+          event.preventDefault();
+          return true;
+        },
       },
       dispatchTransaction: (transaction) => {
         const view = this.editorView;
@@ -564,17 +728,526 @@ export class RichTextEditor implements AfterViewInit {
             ? nextState.selection.getBookmark()
             : this.toolbarSelection.map(transaction.mapping);
         }
+        if (transaction.docChanged && this.searchOpen()) this.syncSearchState(nextState);
         view.updateState(nextState);
         this.updateToolbarState(nextState);
         if (transaction.docChanged) {
-          const html = documentNodeToHtml(nextState.doc);
-          this.lastEditorValue = html;
-          this.value.set(html);
+          const output = documentToFormat(
+            nextState.doc,
+            this.resolvedConfig().outputFormat ?? config.outputFormat ?? 'html',
+          );
+          this.lastEditorValue = output;
+          this.value.set(output);
+          this.contentRevision++;
+          this.syncDocumentMetrics(nextState);
+          this.saveError.set('');
+          if (this.resolvedConfig().persistence?.autosave) this.scheduleAutosave();
+          else this.saveStatus.set('unsaved');
         }
       },
     });
+    this.lastEditorValue = this.value();
+    this.lastSavedDocument = documentNodeToJson(this.editorView.state.doc);
     this.updateToolbarState(this.editorView.state);
+    this.syncDocumentMetrics(this.editorView.state);
+    this.applyEditorMode(this.editorView);
+    this.addToolbarTooltips();
     if (config.autofocus) this.editorView.focus();
+  }
+
+  toggleFullscreen(): void {
+    if (!this.resolvedConfig().features['fullscreen']) return;
+    this.fullscreen.update((active) => !active);
+    if (this.fullscreen()) this.editorView?.focus();
+  }
+
+  ensureToolbarTooltip(event: MouseEvent): void {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const control = target.closest<HTMLElement>('.rte-toolbar [aria-label]');
+    if (control && !control.hasAttribute('title')) {
+      control.setAttribute('title', control.getAttribute('aria-label') ?? '');
+    }
+  }
+
+  openContextMenu(event: MouseEvent): void {
+    const view = this.editorView;
+    if (!view || this.resolvedConfig().disabled) return;
+    event.preventDefault();
+    const menuWidth = 210;
+    const menuHeight = 210;
+    this.contextMenuPosition.set({
+      left: Math.max(4, Math.min(event.clientX, window.innerWidth - menuWidth - 4)),
+      top: Math.max(4, Math.min(event.clientY, window.innerHeight - menuHeight - 4)),
+    });
+    this.contextSelectionAvailable.set(!view.state.selection.empty);
+    this.contextMenuOpen.set(true);
+    queueMicrotask(() => {
+      if (!this.contextMenuOpen()) return;
+      this.editorHost.nativeElement
+        .closest('.rte-editor')
+        ?.querySelector<HTMLElement>('.rte-context-menu [role="menuitem"]:not(:disabled)')
+        ?.focus();
+    });
+  }
+
+  onContextMenuKeydown(event: KeyboardEvent): void {
+    const root = this.editorHost.nativeElement.closest('.rte-editor');
+    const items = Array.from(
+      root?.querySelectorAll<HTMLButtonElement>(
+        '.rte-context-menu [role="menuitem"]:not(:disabled)',
+      ) ?? [],
+    );
+    if (!items.length) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown') {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    } else if (event.key === 'ArrowUp') {
+      nextIndex =
+        currentIndex < 0 ? items.length - 1 : (currentIndex - 1 + items.length) % items.length;
+    } else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = items.length - 1;
+    else if (event.key === 'Escape') {
+      event.preventDefault();
+      this.contextMenuOpen.set(false);
+      this.editorView?.focus();
+      return;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      items[nextIndex]?.focus();
+    }
+  }
+
+  async runContextMenuAction(
+    action: 'cut' | 'copy' | 'paste' | 'pastePlain' | 'selectAll',
+  ): Promise<void> {
+    const view = this.editorView;
+    if (!view) return;
+    this.contextMenuOpen.set(false);
+
+    if (action === 'selectAll') {
+      selectAll(view.state, view.dispatch);
+      view.focus();
+      return;
+    }
+    if (action === 'copy' || action === 'cut') {
+      await this.copySelection(action === 'cut');
+      return;
+    }
+    await this.pasteFromContextMenu(action === 'pastePlain');
+  }
+
+  onEditorFocusOut(): void {
+    this.captureToolbarSelection();
+    this.validationTouched.set(true);
+    if (this.editorView) this.syncDocumentMetrics(this.editorView.state);
+  }
+
+  toggleSearch(): void {
+    const open = !this.searchOpen();
+    this.searchOpen.set(open);
+    if (open) this.refreshSearch();
+    else this.closeSearch();
+  }
+
+  closeSearch(): void {
+    this.searchOpen.set(false);
+    this.searchMatchCount.set(0);
+    this.activeSearchMatch.set(-1);
+    this.refreshSearchDecorations();
+  }
+
+  onSearchQueryInput(event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    this.searchQuery.set(event.currentTarget.value);
+    this.activeSearchMatch.set(-1);
+    this.refreshSearch();
+  }
+
+  onReplaceTextInput(event: Event): void {
+    if (event.currentTarget instanceof HTMLInputElement) {
+      this.replaceText.set(event.currentTarget.value);
+    }
+  }
+
+  onSearchOptionChange(option: 'matchCase' | 'wholeWord', event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    if (option === 'matchCase') this.searchMatchCase.set(event.currentTarget.checked);
+    else this.searchWholeWord.set(event.currentTarget.checked);
+    this.activeSearchMatch.set(-1);
+    this.refreshSearch();
+  }
+
+  navigateSearch(direction: -1 | 1): void {
+    const view = this.editorView;
+    if (!view) return;
+    const matches = this.getSearchMatches(view.state);
+    this.searchMatchCount.set(matches.length);
+    if (matches.length === 0) {
+      this.activeSearchMatch.set(-1);
+      this.refreshSearchDecorations();
+      return;
+    }
+
+    const current = this.activeSearchMatch();
+    const index =
+      current < 0
+        ? direction > 0
+          ? 0
+          : matches.length - 1
+        : (current + direction + matches.length) % matches.length;
+    this.activeSearchMatch.set(index);
+    const match = matches[index];
+    view.dispatch(
+      view.state.tr
+        .setSelection(TextSelection.create(view.state.doc, match.from, match.to))
+        .scrollIntoView(),
+    );
+    view.focus();
+  }
+
+  replaceSearchMatch(): void {
+    const view = this.editorView;
+    if (!view) return;
+    const matches = this.getSearchMatches(view.state);
+    if (!matches.length) return;
+    const index = Math.max(0, Math.min(this.activeSearchMatch(), matches.length - 1));
+    const match = matches[index];
+    let transaction = view.state.tr.insertText(this.replaceText(), match.from, match.to);
+    const cursor = Math.min(match.from + this.replaceText().length, transaction.doc.content.size);
+    transaction = transaction.setSelection(Selection.near(transaction.doc.resolve(cursor)));
+    view.dispatch(transaction.scrollIntoView());
+    this.refreshSearch();
+    view.focus();
+  }
+
+  replaceAllSearchMatches(): void {
+    const view = this.editorView;
+    if (!view) return;
+    const matches = this.getSearchMatches(view.state);
+    if (!matches.length) return;
+
+    let transaction = view.state.tr;
+    for (const match of [...matches].reverse()) {
+      transaction = transaction.insertText(this.replaceText(), match.from, match.to);
+    }
+    this.activeSearchMatch.set(-1);
+    view.dispatch(transaction.scrollIntoView());
+    this.refreshSearch();
+    view.focus();
+  }
+
+  private getSearchMatches(state: EditorState): SearchRange[] {
+    return findSearchRanges(
+      state.doc,
+      this.searchQuery(),
+      this.searchMatchCase(),
+      this.searchWholeWord(),
+    );
+  }
+
+  private refreshSearch(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.syncSearchState(view.state);
+    this.refreshSearchDecorations();
+  }
+
+  private refreshSearchDecorations(): void {
+    const view = this.editorView;
+    if (view) view.dispatch(view.state.tr.setMeta('rteSearchRefresh', true));
+  }
+
+  private syncSearchState(state: EditorState): void {
+    const count = this.searchOpen() ? this.getSearchMatches(state).length : 0;
+    this.searchMatchCount.set(count);
+    if (count === 0) this.activeSearchMatch.set(-1);
+    else if (this.activeSearchMatch() >= count) this.activeSearchMatch.set(count - 1);
+  }
+
+  private searchPlugin(): Plugin {
+    return new Plugin({
+      props: {
+        decorations: (state) => {
+          if (!this.searchOpen() || !this.searchQuery()) return null;
+          const matches = this.getSearchMatches(state);
+          if (!matches.length) return null;
+          const active = this.activeSearchMatch();
+          return DecorationSet.create(
+            state.doc,
+            matches.map((match, index) =>
+              Decoration.inline(match.from, match.to, {
+                class:
+                  index === active
+                    ? 'rte-search-match rte-search-match--active'
+                    : 'rte-search-match',
+              }),
+            ),
+          );
+        },
+      },
+    });
+  }
+
+  private handleClipboardImagePaste(view: EditorView, event: ClipboardEvent): boolean {
+    if (this.resolvedConfig().readOnly || this.resolvedConfig().disabled) {
+      event.preventDefault();
+      return true;
+    }
+    const clipboard = event.clipboardData;
+    if (!clipboard) return false;
+    const safeHtml = sanitizeHtml(clipboard.getData('text/html'));
+    if (safeHtml.includes('<img')) return false;
+
+    const files = Array.from(clipboard.items ?? [])
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    if (!files.length) return false;
+
+    event.preventDefault();
+    this.uploadClipboardImages(view, files);
+    return true;
+  }
+
+  private uploadClipboardImages(view: EditorView, files: readonly File[]): void {
+    this.clipboardError.set('');
+    const bookmark = view.state.selection.getBookmark();
+    const config = this.resolvedConfig();
+
+    void Promise.all(
+      files.map(async (file) => {
+        const validation = await validateImageFile(file, {
+          maxBytes: config.maxImageSizeBytes,
+          allowedTypes: config.allowedImageTypes,
+        });
+        if (!validation.valid) {
+          const maxMb = Math.max(1, Math.round(config.maxImageSizeBytes / 1024 / 1024));
+          const message =
+            validation.error === 'type'
+              ? config.labels.imageTypeError
+              : validation.error === 'size'
+                ? config.labels.imageSizeError.replace('{maxMb}', String(maxMb))
+                : config.labels.imageUnreadableError;
+          throw new Error(message);
+        }
+
+        const result = config.imageUpload
+          ? await config.imageUpload(file)
+          : await fileToDataUrl(file);
+        const upload: ImageUploadResult = typeof result === 'string' ? { url: result } : result;
+        const src = normalizeImageSrc(upload.url);
+        if (!src) throw new Error(config.labels.imageUrlError);
+        return editorSchema.nodes['image'].create({
+          src,
+          alt: upload.alt ?? '',
+          title: upload.title ?? null,
+          width: sanitizeImageWidth(upload.width),
+          align: sanitizeImageAlignment(upload.align) ?? 'left',
+        });
+      }),
+    )
+      .then((images) => {
+        if (this.editorView !== view) return;
+        const selection = bookmark.resolve(view.state.doc);
+        view.dispatch(
+          view.state.tr
+            .setSelection(selection)
+            .replaceSelection(new Slice(Fragment.fromArray(images), 0, 0))
+            .scrollIntoView(),
+        );
+        this.clipboardError.set('');
+      })
+      .catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : '';
+        this.clipboardError.set(`${config.labels.imageUploadFailed}${reason ? ` ${reason}` : ''}`);
+      });
+  }
+
+  private async copySelection(cut: boolean): Promise<void> {
+    const view = this.editorView;
+    if (!view || view.state.selection.empty) return;
+    const config = this.resolvedConfig();
+    if (cut && (config.readOnly || config.disabled)) return;
+    const selection = view.state.selection;
+    const bookmark = selection.getBookmark();
+
+    try {
+      const clipboard = navigator.clipboard;
+      if (!clipboard) throw new Error(config.labels.clipboardUnavailable);
+      const serialized = view.serializeForClipboard(selection.content());
+      if (clipboard.write && typeof ClipboardItem !== 'undefined') {
+        await clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([serialized.dom.innerHTML], { type: 'text/html' }),
+            'text/plain': new Blob([serialized.text], { type: 'text/plain' }),
+          }),
+        ]);
+      } else if (clipboard.writeText) {
+        await clipboard.writeText(serialized.text);
+      } else {
+        throw new Error(config.labels.clipboardUnavailable);
+      }
+
+      if (cut && this.editorView === view) {
+        const currentSelection = bookmark.resolve(view.state.doc);
+        view.dispatch(
+          view.state.tr.setSelection(currentSelection).deleteSelection().scrollIntoView(),
+        );
+      }
+      this.clipboardError.set('');
+    } catch (error) {
+      this.showClipboardError(error);
+    }
+  }
+
+  private async pasteFromContextMenu(plainText: boolean): Promise<void> {
+    const view = this.editorView;
+    const config = this.resolvedConfig();
+    if (!view || config.readOnly || config.disabled) return;
+
+    try {
+      const clipboard = navigator.clipboard;
+      if (!clipboard) throw new Error(config.labels.clipboardUnavailable);
+      if (plainText || !clipboard.read) {
+        if (!clipboard.readText) throw new Error(config.labels.clipboardUnavailable);
+        const text = await clipboard.readText();
+        if (this.editorView === view && text) view.pasteText(text);
+      } else {
+        const items = await clipboard.read();
+        let pasted = false;
+        const imageFiles: File[] = [];
+        for (const item of items) {
+          const htmlType = item.types.find((type) => type.toLowerCase() === 'text/html');
+          const textType = item.types.find((type) => type.toLowerCase() === 'text/plain');
+          if (htmlType) {
+            const html = await (await item.getType(htmlType)).text();
+            if (this.editorView === view && html) view.pasteHTML(html);
+            pasted = true;
+            break;
+          }
+          const imageType = item.types.find((type) => type.toLowerCase().startsWith('image/'));
+          if (imageType) {
+            const blob = await item.getType(imageType);
+            imageFiles.push(
+              new File([blob], `clipboard-image.${imageType.split('/')[1]}`, {
+                type: imageType,
+              }),
+            );
+            continue;
+          }
+          if (textType) {
+            const text = await (await item.getType(textType)).text();
+            if (this.editorView === view && text) view.pasteText(text);
+            pasted = true;
+            break;
+          }
+        }
+        if (!pasted && imageFiles.length && this.editorView === view) {
+          this.uploadClipboardImages(view, imageFiles);
+          return;
+        }
+        if (!pasted && !imageFiles.length && clipboard.readText) {
+          const text = await clipboard.readText();
+          if (this.editorView === view && text) view.pasteText(text);
+        }
+      }
+      this.clipboardError.set('');
+    } catch (error) {
+      this.showClipboardError(error);
+    }
+  }
+
+  private showClipboardError(error: unknown): void {
+    const reason = error instanceof Error ? error.message : '';
+    const unavailable = this.resolvedConfig().labels.clipboardUnavailable;
+    this.clipboardError.set(reason ? `${unavailable} ${reason}` : unavailable);
+  }
+
+  private applyEditorMode(view: EditorView): void {
+    const config = this.resolvedConfig();
+    view.setProps({ editable: () => !config.readOnly && !config.disabled });
+    view.dom.setAttribute('aria-readonly', String(config.readOnly));
+    view.dom.setAttribute('aria-disabled', String(config.disabled));
+    if (config.disabled) view.dom.setAttribute('tabindex', '-1');
+    else view.dom.removeAttribute('tabindex');
+  }
+
+  private handleEditorKeyDown(event: KeyboardEvent): boolean {
+    const config = this.resolvedConfig();
+    if (!config.readOnly && !config.disabled) return false;
+    if (event.key === 'Tab' || event.key === 'Escape') return false;
+
+    const key = event.key.toLowerCase();
+    const modified = event.ctrlKey || event.metaKey;
+    const permittedShortcut = !config.disabled && modified && (key === 'a' || key === 'c');
+    if (permittedShortcut) return false;
+
+    const editingShortcut = modified && ['b', 'i', 'u', 'x', 'v', 'z', 'y'].includes(key);
+    const textEditingKey =
+      !modified &&
+      (event.key.length === 1 ||
+        event.key === 'Backspace' ||
+        event.key === 'Delete' ||
+        event.key === 'Enter');
+    if (config.disabled || editingShortcut || textEditingKey) {
+      event.preventDefault();
+      return true;
+    }
+    return false;
+  }
+
+  private syncDocumentMetrics(state: EditorState): void {
+    const counts = getDocumentCounts(state.doc);
+    this.wordCount.set(counts.words);
+    this.characterCount.set(counts.characters);
+
+    const config = this.resolvedConfig();
+    let message = '';
+    if (this.validationTouched()) {
+      if (config.required && !counts.text.trim()) {
+        message = config.labels.validationRequired;
+      } else if (
+        config.minLength !== undefined &&
+        Number.isFinite(config.minLength) &&
+        config.minLength >= 0 &&
+        counts.characters < config.minLength
+      ) {
+        message = config.labels.validationMinlength.replace(
+          '{requiredLength}',
+          String(config.minLength),
+        );
+      } else if (
+        config.maxLength !== undefined &&
+        Number.isFinite(config.maxLength) &&
+        config.maxLength >= 0 &&
+        counts.characters > config.maxLength
+      ) {
+        message = config.labels.validationMaxlength.replace(
+          '{requiredLength}',
+          String(config.maxLength),
+        );
+      }
+    }
+    this.validationMessage.set(message);
+    const view = this.editorView;
+    if (view) {
+      view.dom.setAttribute('aria-invalid', String(Boolean(message)));
+      if (message) view.dom.setAttribute('aria-describedby', this.validationMessageId);
+      else view.dom.removeAttribute('aria-describedby');
+    }
+  }
+
+  private addToolbarTooltips(): void {
+    const root = this.editorHost.nativeElement.closest('.rte-editor');
+    root?.querySelectorAll<HTMLElement>('.rte-toolbar [aria-label]').forEach((control) => {
+      if (!control.hasAttribute('title')) {
+        control.title = control.getAttribute('aria-label') ?? '';
+      }
+    });
   }
 
   preserveSelection(event: MouseEvent): void {
@@ -601,6 +1274,9 @@ export class RichTextEditor implements AfterViewInit {
     if (!(target instanceof Element) || !target.closest('.rte-toolbar__insert-picker')) {
       this.insertPicker.set(null);
     }
+    if (!(target instanceof Element) || !target.closest('.rte-context-menu')) {
+      this.contextMenuOpen.set(false);
+    }
   }
 
   @HostListener('document:keydown.escape')
@@ -608,6 +1284,8 @@ export class RichTextEditor implements AfterViewInit {
     this.openColorPalette.set(null);
     this.insertPicker.set(null);
     if (this.activeDialog()) this.closeInsertDialog();
+    this.contextMenuOpen.set(false);
+    this.fullscreen.set(false);
   }
 
   toggleColorPalette(property: ColorProperty): void {
@@ -967,6 +1645,93 @@ export class RichTextEditor implements AfterViewInit {
     if (!view) return;
     this.restoreToolbarSelection();
     if (command(view.state, view.dispatch, view)) view.focus();
+  }
+
+  writeValue(value: EditorValue): void {
+    this.value.set(value);
+  }
+
+  async saveContent(): Promise<void> {
+    const view = this.editorView;
+    if (!view) return;
+    this.clearAutosaveTimer();
+
+    const doc = view.state.doc;
+    const counts = getDocumentCounts(doc);
+    const payload: EditorSavePayload = {
+      json: documentNodeToJson(doc),
+      html: documentNodeToHtml(doc),
+      text: documentNodeToText(doc),
+      wordCount: counts.words,
+      characterCount: counts.characters,
+      savedAt: new Date().toISOString(),
+    };
+    const revision = this.contentRevision;
+    const persistence = this.resolvedConfig().persistence;
+    this.saveRequested.emit(payload);
+    this.saveError.set('');
+
+    if (!persistence) {
+      this.lastSavedDocument = payload.json;
+      if (revision === this.contentRevision) this.saveStatus.set('saved');
+      return;
+    }
+
+    this.saveStatus.set('saving');
+    const operation = this.saveQueue
+      .then(() => persistence.save(payload))
+      .then(() => {
+        this.lastSavedDocument = payload.json;
+        if (revision === this.contentRevision) this.saveStatus.set('saved');
+      });
+    this.saveQueue = operation.catch(() => undefined);
+
+    try {
+      await operation;
+    } catch (error) {
+      const reason = error instanceof Error ? ` ${error.message}` : '';
+      this.saveError.set(`${this.resolvedConfig().labels.saveError}.${reason}`);
+      this.saveStatus.set('error');
+    }
+  }
+
+  cancelContent(): void {
+    this.cancelRequested.emit();
+    const view = this.editorView;
+    const savedDocument = this.lastSavedDocument;
+    if (!view || !savedDocument) return;
+
+    const document = valueToDocumentNode(savedDocument, 'json');
+    if (!document.eq(view.state.doc)) {
+      const transaction = view.state.tr
+        .replaceWith(0, view.state.doc.content.size, document.content)
+        .setMeta('addToHistory', false);
+      transaction.setSelection(Selection.atStart(transaction.doc));
+      view.dispatch(transaction);
+    }
+    const outputValue = documentToFormat(document, this.resolvedConfig().outputFormat ?? 'html');
+    this.lastEditorValue = outputValue;
+    this.value.set(outputValue);
+    this.contentRevision++;
+    this.clearAutosaveTimer();
+    this.saveError.set('');
+    this.saveStatus.set('saved');
+  }
+
+  private scheduleAutosave(): void {
+    this.clearAutosaveTimer();
+    const delay = Math.max(0, this.resolvedConfig().persistence?.delayMs ?? 1500);
+    this.saveStatus.set('pending');
+    this.autosaveTimer = setTimeout(() => {
+      this.autosaveTimer = null;
+      void this.saveContent();
+    }, delay);
+  }
+
+  private clearAutosaveTimer(): void {
+    if (this.autosaveTimer === null) return;
+    clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = null;
   }
 
   private restoreToolbarSelection(): void {

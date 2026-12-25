@@ -107,6 +107,11 @@ export interface RichTextEditorConfig {
   placeholder?: string;
   ariaLabel?: string;
   showCounts?: boolean;
+  readOnly?: boolean;
+  disabled?: boolean;
+  required?: boolean;
+  minLength?: number;
+  maxLength?: number;
   actions?: EditorActionConfig;
   persistence?: EditorPersistenceAdapter;
   imageUpload?: ImageUploadAdapter;
@@ -254,7 +259,10 @@ export const FONT_FAMILIES: readonly { label: string; value: string }[] = [
 
 export const FONT_SIZES: readonly number[] = [10, 12, 14, 16, 18, 20, 24, 30, 36, 48];
 export const LINE_HEIGHTS: readonly string[] = ['1', '1.15', '1.5', '1.75', '2'];
-export const PARAGRAPH_SPACINGS: readonly { value: string; label: 'none' | 'small' | 'medium' | 'large' }[] = [
+export const PARAGRAPH_SPACINGS: readonly {
+  value: string;
+  label: 'none' | 'small' | 'medium' | 'large';
+}[] = [
   { value: '0px', label: 'none' },
   { value: '4px', label: 'small' },
   { value: '8px', label: 'medium' },

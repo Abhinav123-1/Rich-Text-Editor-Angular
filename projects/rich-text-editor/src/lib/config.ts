@@ -36,6 +36,11 @@ export interface ResolvedEditorConfig {
   placeholder: string;
   ariaLabel: string;
   showCounts: boolean;
+  readOnly: boolean;
+  disabled: boolean;
+  required: boolean;
+  minLength: number | undefined;
+  maxLength: number | undefined;
   saveAction: boolean;
   cancelAction: boolean;
   persistence: EditorPersistenceAdapter | undefined;
@@ -61,6 +66,11 @@ export function resolveEditorConfig(
   let placeholder = '';
   let ariaLabel = '';
   let showCounts = true;
+  let readOnly = false;
+  let disabled = false;
+  let required = false;
+  let minLength: number | undefined;
+  let maxLength: number | undefined;
   let saveAction = false;
   let cancelAction = false;
   let persistence: EditorPersistenceAdapter | undefined;
@@ -80,6 +90,11 @@ export function resolveEditorConfig(
     if (source.placeholder !== undefined) placeholder = source.placeholder;
     if (source.ariaLabel !== undefined) ariaLabel = source.ariaLabel;
     if (source.showCounts !== undefined) showCounts = source.showCounts;
+    if (source.readOnly !== undefined) readOnly = source.readOnly;
+    if (source.disabled !== undefined) disabled = source.disabled;
+    if (source.required !== undefined) required = source.required;
+    if (source.minLength !== undefined) minLength = source.minLength;
+    if (source.maxLength !== undefined) maxLength = source.maxLength;
     if (source.actions?.save !== undefined) saveAction = source.actions.save;
     if (source.actions?.cancel !== undefined) cancelAction = source.actions.cancel;
     if (source.persistence !== undefined) persistence = source.persistence;
@@ -109,6 +124,11 @@ export function resolveEditorConfig(
     placeholder,
     ariaLabel: ariaLabel || labels.editorLabel,
     showCounts,
+    readOnly,
+    disabled,
+    required,
+    minLength,
+    maxLength,
     saveAction,
     cancelAction,
     persistence,
