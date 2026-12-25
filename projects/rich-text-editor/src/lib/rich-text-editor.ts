@@ -534,7 +534,7 @@ export class RichTextEditor implements AfterViewInit {
           Tab: goToNextCell(1),
           'Shift-Tab': goToNextCell(-1),
         }),
-        columnResizing({ cellMinWidth: 60, defaultCellMinWidth: 100 }),
+        columnResizing({ cellMinWidth: 60, defaultCellMinWidth: 100, View: null }),
         tableRowResizing(),
       );
     }
@@ -937,7 +937,7 @@ export class RichTextEditor implements AfterViewInit {
     );
     const { state } = view;
     const insertionPosition = state.selection.from;
-    let transaction = state.tr.replaceSelectionWith(tableType.create({ align: 'left' }, content));
+    let transaction = state.tr.replaceSelectionWith(tableType.create({ align: null }, content));
     const mappedPosition = transaction.mapping.map(insertionPosition, -1);
     let tablePosition: number | null = null;
     let nearestDistance = Number.POSITIVE_INFINITY;
@@ -1010,6 +1010,27 @@ export class RichTextEditor implements AfterViewInit {
     const normalized = sanitizeAlignment(alignment);
     if (!normalized) return;
     this.updateSelectedBlocks((attrs) => ({ ...attrs, textAlign: normalized }));
+  }
+
+  setTableAlignment(alignment: ImageAlignment): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+    const normalized = sanitizeImageAlignment(alignment);
+    if (!normalized) return;
+
+    const { state } = view;
+    const tableType = editorSchema.nodes['table'];
+    for (let depth = state.selection.$from.depth; depth > 0; depth--) {
+      const node = state.selection.$from.node(depth);
+      if (node.type !== tableType) continue;
+      const position = state.selection.$from.before(depth);
+      view.dispatch(
+        state.tr.setNodeMarkup(position, tableType, { ...node.attrs, align: normalized }),
+      );
+      view.focus();
+      return;
+    }
   }
 
   toggleList(kind: ListKind): void {

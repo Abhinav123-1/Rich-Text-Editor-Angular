@@ -594,6 +594,62 @@ describe('RichTextEditor', () => {
     expect(content.textContent).toContain('Link text');
   });
 
+  it('validates link URLs and supports new-tab, email, and telephone links', async () => {
+    component.value.set('<p>Contact us</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Insert link"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const url = fixture.nativeElement.querySelector('[aria-label="URL"]') as HTMLInputElement;
+    url.value = 'javascript:alert(1)';
+    url.dispatchEvent(new Event('input', { bubbles: true }));
+    (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'Enter a valid http(s), mailto, or tel URL.',
+    );
+    expect(content.querySelector('a')).toBeNull();
+
+    url.value = 'https://example.com';
+    url.dispatchEvent(new Event('input', { bubbles: true }));
+    const newTab = fixture.nativeElement.querySelector(
+      '.rte-dialog__checkbox input',
+    ) as HTMLInputElement;
+    newTab.checked = true;
+    newTab.dispatchEvent(new Event('change', { bubbles: true }));
+    (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const externalLink = content.querySelector('a') as HTMLAnchorElement;
+    expect(externalLink.getAttribute('target')).toBe('_blank');
+    expect(externalLink.getAttribute('rel')).toBe('noopener noreferrer');
+
+    for (const [label, address, expectedHref] of [
+      ['Email us', 'hello@example.com', 'mailto:hello@example.com'],
+      ['Call us', '+1 (555) 123-4567', 'tel:+1 (555) 123-4567'],
+    ]) {
+      component.value.set(`<p>${label}</p>`);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      selectEditorText(content);
+      (
+        fixture.nativeElement.querySelector('[aria-label="Insert link"]') as HTMLButtonElement
+      ).click();
+      fixture.detectChanges();
+      const linkUrl = fixture.nativeElement.querySelector('[aria-label="URL"]') as HTMLInputElement;
+      linkUrl.value = address;
+      linkUrl.dispatchEvent(new Event('input', { bubbles: true }));
+      (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(content.querySelector('a')?.getAttribute('href')).toBe(expectedHref);
+    }
+  });
+
   it('inserts images with accessible alternative text and selected display attributes', async () => {
     component.value.set('<p>Before</p>');
     await fixture.whenStable();
@@ -648,23 +704,72 @@ describe('RichTextEditor', () => {
       fixture.nativeElement.querySelector('[aria-label="Insert table"]') as HTMLButtonElement
     ).click();
     fixture.detectChanges();
+    const rows = fixture.nativeElement.querySelector('[aria-label="Rows"]') as HTMLInputElement;
+    rows.value = '3';
+    rows.dispatchEvent(new Event('input', { bubbles: true }));
+    const columns = fixture.nativeElement.querySelector(
+      '[aria-label="Columns"]',
+    ) as HTMLInputElement;
+    columns.value = '4';
+    columns.dispatchEvent(new Event('input', { bubbles: true }));
     (fixture.nativeElement.querySelector('.rte-dialog__primary') as HTMLButtonElement).click();
     fixture.detectChanges();
 
     expect(component.value()).toContain('width: 100%');
-    expect(content.querySelectorAll('table tr')).toHaveLength(2);
-    expect(content.querySelectorAll('table th')).toHaveLength(2);
-    expect(content.querySelectorAll('table td')).toHaveLength(2);
+    expect(content.querySelectorAll('table tr')).toHaveLength(3);
+    expect(content.querySelectorAll('table th')).toHaveLength(4);
+    expect(content.querySelectorAll('table td')).toHaveLength(8);
+
+    selectEditorText(content, 0);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Align table center"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const table = content.querySelector('table') as HTMLTableElement;
+    expect(table.getAttribute('data-align')).toBe('center');
+    expect(table.style.width).toBe('auto');
+    expect(table.style.marginLeft).toBe('auto');
+    expect(table.style.marginRight).toBe('auto');
+
     (
       fixture.nativeElement.querySelector('[aria-label="Add row below"]') as HTMLButtonElement
     ).click();
     fixture.detectChanges();
-    expect(content.querySelectorAll('table tr')).toHaveLength(3);
+    expect(content.querySelectorAll('table tr')).toHaveLength(4);
     (
       fixture.nativeElement.querySelector('[aria-label="Add column right"]') as HTMLButtonElement
     ).click();
     fixture.detectChanges();
-    expect(content.querySelectorAll('table tr:first-child th')).toHaveLength(3);
+    expect(content.querySelectorAll('table tr:first-child th')).toHaveLength(5);
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="Merge selected cells"]'),
+    ).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[aria-label="Split cell"]')).not.toBeNull();
+    (
+      fixture.nativeElement.querySelector('[aria-label="Delete column"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(content.querySelectorAll('table tr:first-child th')).toHaveLength(4);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Delete row"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(content.querySelectorAll('table tr')).toHaveLength(3);
+  });
+
+  it('applies text formatting to text inside table cells', async () => {
+    component.value.set(
+      '<table><tbody><tr><td><p>Cell text</p></td><td><p>Other text</p></td></tr></tbody></table>',
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+    (fixture.nativeElement.querySelector('[aria-label="Bold"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(content.querySelector('td strong')?.textContent).toBe('Cell text');
   });
 
   it('resizes a table row by dragging its bottom border', async () => {

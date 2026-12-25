@@ -492,6 +492,42 @@
             <button
               type="button"
               class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableAlignLeft"
+              [title]="resolvedConfig().labels.tableAlignLeft"
+              (mousedown)="preserveSelection($event)"
+              (click)="setTableAlignment('left')"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 6h16M4 11h10M4 16h16M4 21h10" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableAlignCenter"
+              [title]="resolvedConfig().labels.tableAlignCenter"
+              (mousedown)="preserveSelection($event)"
+              (click)="setTableAlignment('center')"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 6h16M7 11h10M4 16h16M7 21h10" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
+              [attr.aria-label]="resolvedConfig().labels.tableAlignRight"
+              [title]="resolvedConfig().labels.tableAlignRight"
+              (mousedown)="preserveSelection($event)"
+              (click)="setTableAlignment('right')"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 6h16M10 11h10M4 16h16M10 21h10" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="rte-toolbar__button rte-toolbar__button--element"
               [attr.aria-label]="resolvedConfig().labels.insertNestedTable"
               [title]="resolvedConfig().labels.insertNestedTable"
               (mousedown)="preserveSelection($event)"

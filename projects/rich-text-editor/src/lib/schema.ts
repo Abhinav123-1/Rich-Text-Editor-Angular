@@ -388,14 +388,15 @@ const tableNodeSpecs = tableNodes({
 }) as unknown as Record<string, NodeSpec>;
 
 export function tableAlignmentStyle(align: unknown): string {
-  const value = sanitizeImageAlignment(align) ?? 'left';
+  const value = sanitizeImageAlignment(align);
+  if (!value) return 'border-collapse: collapse; width: 100%; table-layout: fixed';
   const margins =
     value === 'center'
       ? 'margin-left: auto; margin-right: auto'
       : value === 'right'
         ? 'margin-left: auto; margin-right: 0'
         : 'margin-left: 0; margin-right: auto';
-  return `border-collapse: collapse; width: 100%; table-layout: fixed; ${margins}`;
+  return `border-collapse: collapse; width: auto; table-layout: fixed; ${margins}`;
 }
 
 export function tableCellStyle(isHeader: boolean): string {
