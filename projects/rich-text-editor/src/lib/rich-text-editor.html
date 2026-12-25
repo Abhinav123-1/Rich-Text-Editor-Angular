@@ -1,0 +1,236 @@
+<section class="rte-editor" [class.rte-editor--dark]="resolvedConfig().theme === 'dark'">
+  @if (resolvedConfig().toolbar) {
+    <div
+      class="rte-toolbar"
+      role="toolbar"
+      [attr.aria-label]="resolvedConfig().labels.toolbarLabel"
+    >
+      @if (resolvedConfig().features['headings']) {
+        <div
+          class="rte-toolbar__block-controls"
+          role="group"
+          [attr.aria-label]="resolvedConfig().labels.blockType"
+        >
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--block"
+            [class.rte-toolbar__button--active]="activeBlock() === 'paragraph'"
+            [attr.aria-label]="resolvedConfig().labels.paragraph"
+            [attr.aria-pressed]="activeBlock() === 'paragraph'"
+            [title]="resolvedConfig().labels.paragraph"
+            (mousedown)="preserveSelection($event)"
+            (click)="setParagraph()"
+          >
+            <span aria-hidden="true">¶</span>
+          </button>
+          <select
+            class="rte-toolbar__select rte-toolbar__select--block"
+            [attr.aria-label]="resolvedConfig().labels.heading"
+            [title]="resolvedConfig().labels.heading"
+            [value]="activeBlock() === 'paragraph' ? '' : activeBlock()"
+            (mousedown)="captureToolbarSelection()"
+            (change)="onBlockTypeChange($event)"
+          >
+            <option value="" disabled>{{ resolvedConfig().labels.heading }}</option>
+            @for (option of blockOptions(); track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+        </div>
+      }
+      @if (resolvedConfig().features['blockquote']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--quote"
+          [class.rte-toolbar__button--active]="activeBlockquote()"
+          [attr.aria-label]="resolvedConfig().labels.blockquote"
+          [attr.aria-pressed]="activeBlockquote()"
+          [title]="resolvedConfig().labels.blockquote"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleBlockquote()"
+        >
+          <span aria-hidden="true">❝</span>
+        </button>
+      }
+      @if (resolvedConfig().features['history']) {
+        <button
+          type="button"
+          class="rte-toolbar__button"
+          [attr.aria-label]="resolvedConfig().labels.undo"
+          [title]="resolvedConfig().labels.undo + ' (Ctrl/⌘+Z)'"
+          [disabled]="!canUndo()"
+          (mousedown)="preserveSelection($event)"
+          (click)="runHistory(undoCommand)"
+        >
+          <span aria-hidden="true">↶</span>
+        </button>
+        <button
+          type="button"
+          class="rte-toolbar__button"
+          [attr.aria-label]="resolvedConfig().labels.redo"
+          [title]="resolvedConfig().labels.redo + ' (Ctrl/⌘+Shift+Z)'"
+          [disabled]="!canRedo()"
+          (mousedown)="preserveSelection($event)"
+          (click)="runHistory(redoCommand)"
+        >
+          <span aria-hidden="true">↷</span>
+        </button>
+      }
+      <span class="rte-toolbar__separator" aria-hidden="true"></span>
+      @if (resolvedConfig().features['bold']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--bold"
+          [class.rte-toolbar__button--active]="activeMarks().bold"
+          [attr.aria-label]="resolvedConfig().labels.bold"
+          [attr.aria-pressed]="activeMarks().bold"
+          [title]="resolvedConfig().labels.bold + ' (Ctrl/⌘+B)'"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleToolbarMark('bold')"
+        >
+          B
+        </button>
+      }
+      @if (resolvedConfig().features['italic']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--italic"
+          [class.rte-toolbar__button--active]="activeMarks().italic"
+          [attr.aria-label]="resolvedConfig().labels.italic"
+          [attr.aria-pressed]="activeMarks().italic"
+          [title]="resolvedConfig().labels.italic + ' (Ctrl/⌘+I)'"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleToolbarMark('italic')"
+        >
+          I
+        </button>
+      }
+      @if (resolvedConfig().features['underline']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--underline"
+          [class.rte-toolbar__button--active]="activeMarks().underline"
+          [attr.aria-label]="resolvedConfig().labels.underline"
+          [attr.aria-pressed]="activeMarks().underline"
+          [title]="resolvedConfig().labels.underline + ' (Ctrl/⌘+U)'"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleToolbarMark('underline')"
+        >
+          U
+        </button>
+      }
+      @if (resolvedConfig().features['strike']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--strike"
+          [class.rte-toolbar__button--active]="activeMarks().strike"
+          [attr.aria-label]="resolvedConfig().labels.strikethrough"
+          [attr.aria-pressed]="activeMarks().strike"
+          [title]="resolvedConfig().labels.strikethrough"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleToolbarMark('strike')"
+        >
+          S
+        </button>
+      }
+      @if (resolvedConfig().features['superscript']) {
+        <button
+          type="button"
+          class="rte-toolbar__button"
+          [class.rte-toolbar__button--active]="activeMarks().superscript"
+          [attr.aria-label]="resolvedConfig().labels.superscript"
+          [attr.aria-pressed]="activeMarks().superscript"
+          [title]="resolvedConfig().labels.superscript"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleToolbarMark('superscript')"
+        >
+          x²
+        </button>
+      }
+      @if (resolvedConfig().features['subscript']) {
+        <button
+          type="button"
+          class="rte-toolbar__button"
+          [class.rte-toolbar__button--active]="activeMarks().subscript"
+          [attr.aria-label]="resolvedConfig().labels.subscript"
+          [attr.aria-pressed]="activeMarks().subscript"
+          [title]="resolvedConfig().labels.subscript"
+          (mousedown)="preserveSelection($event)"
+          (click)="toggleToolbarMark('subscript')"
+        >
+          x₂
+        </button>
+      }
+      @if (resolvedConfig().features['fontFamily']) {
+        <select
+          class="rte-toolbar__select rte-toolbar__select--font"
+          [attr.aria-label]="resolvedConfig().labels.fontFamily"
+          [title]="resolvedConfig().labels.fontFamily"
+          [value]="activeTextStyle().fontFamily"
+          (mousedown)="captureToolbarSelection()"
+          (change)="onTextStyleChange('fontFamily', $event)"
+        >
+          <option value="">{{ resolvedConfig().labels.defaultOption }}</option>
+          @for (font of fontFamilies; track font.value) {
+            <option [value]="font.value">{{ font.label }}</option>
+          }
+        </select>
+      }
+      @if (resolvedConfig().features['fontSize']) {
+        <select
+          class="rte-toolbar__select rte-toolbar__select--size"
+          [attr.aria-label]="resolvedConfig().labels.fontSize"
+          [title]="resolvedConfig().labels.fontSize"
+          [value]="activeTextStyle().fontSize"
+          (mousedown)="captureToolbarSelection()"
+          (change)="onTextStyleChange('fontSize', $event)"
+        >
+          <option value="">{{ resolvedConfig().labels.defaultOption }}</option>
+          @for (size of fontSizes; track size) {
+            <option [value]="size + 'px'">{{ size }} px</option>
+          }
+        </select>
+      }
+      @if (resolvedConfig().features['textColor']) {
+        <input
+          class="rte-toolbar__color"
+          type="color"
+          [attr.aria-label]="resolvedConfig().labels.textColor"
+          [title]="resolvedConfig().labels.textColor"
+          [value]="colorInputValue(activeTextStyle().color, defaultTextColor)"
+          (mousedown)="captureToolbarSelection()"
+          (input)="onColorChange('color', $event)"
+        />
+      }
+      @if (resolvedConfig().features['highlight']) {
+        <input
+          class="rte-toolbar__color rte-toolbar__color--highlight"
+          type="color"
+          [attr.aria-label]="resolvedConfig().labels.highlightColor"
+          [title]="resolvedConfig().labels.highlightColor"
+          [value]="colorInputValue(activeHighlight(), defaultHighlightColor)"
+          (mousedown)="captureToolbarSelection()"
+          (input)="onColorChange('highlight', $event)"
+        />
+      }
+      @if (resolvedConfig().features['clearFormatting']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--clear"
+          [attr.aria-label]="resolvedConfig().labels.clearFormatting"
+          [title]="resolvedConfig().labels.clearFormatting"
+          (mousedown)="preserveSelection($event)"
+          (click)="clearFormatting()"
+        >
+          Tx
+        </button>
+      }
+    </div>
+  }
+  <div
+    #editorHost
+    class="rte-content"
+    (focusout)="captureToolbarSelection()"
+    (mousedown)="clearToolbarSelection()"
+  ></div>
+</section>

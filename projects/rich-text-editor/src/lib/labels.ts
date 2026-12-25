@@ -10,6 +10,7 @@ export interface EditorLabels {
   redo: string;
   blockType: string;
   paragraph: string;
+  heading: string;
   heading1: string;
   heading2: string;
   heading3: string;
@@ -155,6 +156,7 @@ export const DEFAULT_LABELS: EditorLabels = {
   redo: 'Redo',
   blockType: 'Paragraph style',
   paragraph: 'Paragraph',
+  heading: 'Heading',
   heading1: 'Heading 1',
   heading2: 'Heading 2',
   heading3: 'Heading 3',
@@ -280,7 +282,8 @@ export const DEFAULT_LABELS: EditorLabels = {
   paste: 'Paste',
   pastePlain: 'Paste as plain text',
   selectAll: 'Select all',
-  clipboardUnavailable: "Clipboard access is unavailable. Use your browser's keyboard shortcut instead.",
+  clipboardUnavailable:
+    "Clipboard access is unavailable. Use your browser's keyboard shortcut instead.",
   imageTypeError: 'Unsupported image type. Use PNG, JPEG, GIF, or WebP.',
   imageSizeError: 'Image is too large. The maximum size is {maxMb} MB.',
   imageUnreadableError: 'The selected file is not a valid image.',

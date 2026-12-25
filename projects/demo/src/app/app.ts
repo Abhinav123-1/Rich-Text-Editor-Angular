@@ -13,7 +13,7 @@ export class App {
   );
 
   protected readonly editorConfig: RichTextEditorConfig = {
-    preset: 'basic',
+    preset: 'full',
     placeholder: 'Start writing…',
   };
 }
