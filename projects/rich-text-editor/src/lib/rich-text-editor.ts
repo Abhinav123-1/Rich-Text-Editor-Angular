@@ -591,6 +591,10 @@ export class RichTextEditor implements AfterViewInit {
   private readonly destroyRef = inject(DestroyRef);
   private editorView: EditorView | null = null;
   private toolbarSelection: SelectionBookmark | null = null;
+  private pendingDialogTrigger: HTMLElement | null = null;
+  private dialogReturnFocus: HTMLElement | null = null;
+  private dialogKeydownElement: HTMLElement | null = null;
+  private readonly dialogKeydownHandler = (event: KeyboardEvent) => this.trapDialogFocus(event);
   private lastEditorValue: EditorValue | null = null;
   private lastSavedDocument: ReturnType<typeof documentNodeToJson> | null = null;
   private contentRevision = 0;
@@ -635,6 +639,7 @@ export class RichTextEditor implements AfterViewInit {
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.clearAutosaveTimer();
+      this.dialogKeydownElement?.removeEventListener('keydown', this.dialogKeydownHandler);
       this.editorView?.destroy();
       this.editorView = null;
     });
@@ -706,6 +711,8 @@ export class RichTextEditor implements AfterViewInit {
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-label': config.ariaLabel,
+        'aria-placeholder': config.placeholder || config.labels.placeholderDefault,
+        'aria-required': String(config.required),
         'aria-readonly': String(config.readOnly),
         'aria-disabled': String(config.disabled),
         'data-placeholder': config.placeholder || config.labels.placeholderDefault,
@@ -1170,6 +1177,11 @@ export class RichTextEditor implements AfterViewInit {
   private applyEditorMode(view: EditorView): void {
     const config = this.resolvedConfig();
     view.setProps({ editable: () => !config.readOnly && !config.disabled });
+    view.dom.setAttribute(
+      'aria-placeholder',
+      config.placeholder || config.labels.placeholderDefault,
+    );
+    view.dom.setAttribute('aria-required', String(config.required));
     view.dom.setAttribute('aria-readonly', String(config.readOnly));
     view.dom.setAttribute('aria-disabled', String(config.disabled));
     if (config.disabled) view.dom.setAttribute('tabindex', '-1');
@@ -1253,6 +1265,25 @@ export class RichTextEditor implements AfterViewInit {
   preserveSelection(event: MouseEvent): void {
     event.preventDefault();
     this.captureToolbarSelection();
+    const labels = this.resolvedConfig().labels;
+    const triggerLabel =
+      event.currentTarget instanceof HTMLElement
+        ? event.currentTarget.getAttribute('aria-label')
+        : null;
+    if (
+      event.currentTarget instanceof HTMLElement &&
+      [
+        labels.insertLink,
+        labels.editLink,
+        labels.insertImage,
+        labels.imageSettings,
+        labels.insertTable,
+      ].includes(triggerLabel ?? '')
+    ) {
+      this.pendingDialogTrigger = event.currentTarget;
+    } else {
+      this.pendingDialogTrigger = null;
+    }
   }
 
   captureToolbarSelection(): void {
@@ -1284,8 +1315,32 @@ export class RichTextEditor implements AfterViewInit {
     this.openColorPalette.set(null);
     this.insertPicker.set(null);
     if (this.activeDialog()) this.closeInsertDialog();
+    if (this.searchOpen()) this.closeSearch();
     this.contextMenuOpen.set(false);
     this.fullscreen.set(false);
+  }
+
+  private showInsertDialog(dialog: Exclude<InsertDialog, null>): void {
+    const root = this.editorHost.nativeElement.closest('.rte-editor');
+    const activeElement = document.activeElement;
+    this.dialogReturnFocus = this.pendingDialogTrigger?.isConnected
+      ? this.pendingDialogTrigger
+      : activeElement instanceof HTMLElement && root?.contains(activeElement)
+        ? activeElement
+        : (this.editorView?.dom ?? null);
+    this.pendingDialogTrigger = null;
+    this.activeDialog.set(dialog);
+    queueMicrotask(() => {
+      if (this.activeDialog() !== dialog) return;
+      this.dialogKeydownElement?.removeEventListener('keydown', this.dialogKeydownHandler);
+      this.dialogKeydownElement = root?.querySelector<HTMLElement>('.rte-dialog') ?? null;
+      this.dialogKeydownElement?.addEventListener('keydown', this.dialogKeydownHandler);
+      root
+        ?.querySelector<HTMLElement>(
+          '.rte-dialog input:not([type="file"]), .rte-dialog select, .rte-dialog button:not(:disabled)',
+        )
+        ?.focus();
+    });
   }
 
   toggleColorPalette(property: ColorProperty): void {
@@ -1328,15 +1383,60 @@ export class RichTextEditor implements AfterViewInit {
     this.linkUrl.set(typeof link?.attrs['href'] === 'string' ? link.attrs['href'] : '');
     this.linkOpenInNewTab.set(link?.attrs['target'] === '_blank');
     this.linkError.set('');
-    this.activeDialog.set('link');
+    this.showInsertDialog('link');
   }
 
   closeInsertDialog(): void {
     this.activeDialog.set(null);
+    this.dialogKeydownElement?.removeEventListener('keydown', this.dialogKeydownHandler);
+    this.dialogKeydownElement = null;
     this.linkError.set('');
     this.imageError.set('');
     this.tableError.set('');
-    this.editorView?.focus();
+    const returnFocus = this.dialogReturnFocus;
+    this.dialogReturnFocus = null;
+    queueMicrotask(() => {
+      if (returnFocus?.isConnected) returnFocus.focus();
+      else this.editorView?.focus();
+    });
+  }
+
+  trapDialogFocus(event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return;
+    const dialog = this.editorHost.nativeElement
+      .closest('.rte-editor')
+      ?.querySelector<HTMLElement>('.rte-dialog');
+    if (!dialog) return;
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, input:not([type="hidden"]), select, textarea, [href], [tabindex]',
+      ),
+    ).filter(
+      (element) =>
+        !element.hasAttribute('disabled') &&
+        element.tabIndex >= 0 &&
+        element.getAttribute('aria-hidden') !== 'true',
+    );
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) {
+      event.preventDefault();
+      return;
+    }
+
+    const activeElement =
+      event.target instanceof HTMLElement ? event.target : (document.activeElement as HTMLElement);
+    const activeIndex = focusable.indexOf(activeElement);
+    if (event.shiftKey && (activeIndex <= 0 || !dialog.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (
+      !event.shiftKey &&
+      (activeIndex === focusable.length - 1 || !dialog.contains(document.activeElement))
+    ) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   onLinkInput(field: 'text' | 'url', event: Event): void {
@@ -1432,7 +1532,7 @@ export class RichTextEditor implements AfterViewInit {
     );
     this.imageAlignment.set(sanitizeImageAlignment(image?.attrs['align']) ?? 'left');
     this.imageError.set('');
-    this.activeDialog.set('image');
+    this.showInsertDialog('image');
   }
 
   onImageInput(field: 'src' | 'alt' | 'title' | 'width', event: Event): void {
@@ -1562,7 +1662,7 @@ export class RichTextEditor implements AfterViewInit {
     this.tableColumns.set(2);
     this.tableHeaderRow.set(true);
     this.tableError.set('');
-    this.activeDialog.set('table');
+    this.showInsertDialog('table');
   }
 
   onTableDimensionChange(dimension: 'rows' | 'columns', event: Event): void {

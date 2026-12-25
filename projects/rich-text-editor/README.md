@@ -44,7 +44,11 @@ The toolbar reflows on narrow screens and exposes native hover tooltips. Fullscr
 
 Use the optional `config` input to set the `placeholder`, `ariaLabel`, `theme` (`light` or `dark`), toolbar visibility, and available features. Word and character counts are shown by default and can be hidden with `showCounts: false`. Set `readOnly` to allow selection and copying without editing, or `disabled` to disable editing and toolbar interaction. Optional `required`, `minLength`, and `maxLength` constraints display accessible validation messages after the editor loses focus. Global defaults can be provided with `provideRichTextEditor`.
 
-The package also exports document serialization helpers and document/configuration types. Client-side sanitization improves safety but does not replace server-side sanitization before storing or rendering user content.
+Dialogs move focus to their controls, keep Tab navigation inside the dialog, and return focus to the invoking toolbar control when closed. The editor exposes labeled toolbar and editing regions, visible keyboard focus, and live count/validation announcements. Theme UI colors meet WCAG AA contrast for normal text and focus indicators; authored text/highlight colors remain user-controlled, so hosts should check the contrast of saved content. Layout remains responsive when zoomed; applications should also include a standard responsive viewport meta tag.
+
+HTML is sanitized on input, paste, and output; unsupported elements, event-handler attributes, unsafe links, and script markup are removed. Links are limited to HTTP(S), email, and telephone schemes. Image files are checked against the configured raster MIME allowlist, size limit, and file signature before upload or embedding. Client-side sanitization and file validation improve safety but do not replace server-side validation and sanitization before storing or rendering user content.
+
+The package also exports document serialization helpers and document/configuration types.
 
 ## Build and test
 

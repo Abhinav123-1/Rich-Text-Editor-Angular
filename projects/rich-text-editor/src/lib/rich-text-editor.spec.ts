@@ -100,6 +100,7 @@ describe('RichTextEditor', () => {
     const toolbar = fixture.nativeElement.querySelector('[role="toolbar"]') as HTMLElement;
 
     expect(editor.getAttribute('aria-multiline')).toBe('true');
+    expect(editor.getAttribute('aria-placeholder')).toBe('Start writing…');
     expect(toolbar.querySelectorAll('button').length).toBeGreaterThanOrEqual(22);
     for (const label of [
       'Paragraph',
@@ -1011,14 +1012,19 @@ describe('RichTextEditor', () => {
     selectEditorText(content);
 
     dispatchPaste(content, {
-      html: '<p><b>Rich</b><span style="color: red; background-image: url(javascript:bad)"> text</span><script>bad()</script></p>',
+      html: '<p><b>Rich</b><span style="color: red; background-image: url(javascript:bad)"> text</span><a href="javascript:alert(1)" onclick="alert(1)">unsafe link</a><img src="x" onerror="alert(1)"><script>bad()</script></p>',
       text: 'Rich text',
     });
     fixture.detectChanges();
 
     expect(content.querySelector('strong')?.textContent).toBe('Rich');
     expect(content.querySelector('script')).toBeNull();
+    expect(content.querySelector('[onclick], [onerror]')).toBeNull();
+    expect(content.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(content.querySelector('img[src="x"]')).toBeNull();
     expect(content.innerHTML).not.toContain('background-image');
+    expect(component.value()).not.toContain('javascript:');
+    expect(component.value()).not.toContain('onclick');
     expect(content.textContent).toContain('Rich text');
   });
 
@@ -1151,6 +1157,16 @@ describe('RichTextEditor', () => {
     ).toBe('true');
   });
 
+  it('uses a high-contrast validation color in dark mode', async () => {
+    fixture.componentRef.setInput('config', { theme: 'dark', required: true });
+    await fixture.whenStable();
+    component.onEditorFocusOut();
+    fixture.detectChanges();
+
+    const editor = fixture.nativeElement.querySelector('.rte-editor--dark') as HTMLElement;
+    expect(getComputedStyle(editor).getPropertyValue('--rte-error')).toBe('#f28b82');
+  });
+
   it('supports read-only and disabled modes without accepting editor input', async () => {
     component.value.set('<p>Protected text</p>');
     await fixture.whenStable();
@@ -1174,6 +1190,81 @@ describe('RichTextEditor', () => {
     );
   });
 
+  it('moves focus into dialogs and traps keyboard tab navigation', async () => {
+    const insertImage = fixture.nativeElement.querySelector(
+      'button[aria-label="Insert image"]',
+    ) as HTMLButtonElement;
+    insertImage.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    insertImage.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const firstInput = dialog.querySelector('input') as HTMLInputElement;
+    const applyButton = dialog.querySelector('.rte-dialog__primary') as HTMLButtonElement;
+    expect(document.activeElement).toBe(firstInput);
+
+    const trapDialogFocus = vi.spyOn(component, 'trapDialogFocus');
+    const shiftTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    firstInput.dispatchEvent(shiftTab);
+    expect(trapDialogFocus).toHaveBeenCalled();
+    expect(trapDialogFocus.mock.calls[0]?.[0].key).toBe('Tab');
+    expect(trapDialogFocus.mock.calls[0]?.[0].shiftKey).toBe(true);
+    expect(shiftTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(applyButton);
+    applyButton.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(firstInput);
+
+    component.closeInsertDialog();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(insertImage);
+  });
+
+  it('rejects image file types outside the configured allowlist', async () => {
+    const imageUpload = vi.fn(async () => 'https://example.com/image.png');
+    fixture.componentRef.setInput('config', { imageUpload });
+    component.openImageDialog();
+    fixture.detectChanges();
+
+    const fileInput = fixture.nativeElement.querySelector('input[type="file"]') as HTMLInputElement;
+    const svgFile = new File(['<svg></svg>'], 'unsafe.svg', { type: 'image/svg+xml' });
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [svgFile] });
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+
+    expect(component.imageError()).toBe('Unsupported image type. Use PNG, JPEG, GIF, or WebP.');
+    expect(imageUpload).not.toHaveBeenCalled();
+  });
+
+  it('rejects image files larger than the configured maximum', async () => {
+    const maxImageSizeBytes = 2 * 1024 * 1024;
+    const imageUpload = vi.fn(async () => 'https://example.com/image.png');
+    fixture.componentRef.setInput('config', { maxImageSizeBytes, imageUpload });
+    component.openImageDialog();
+    fixture.detectChanges();
+
+    const fileInput = fixture.nativeElement.querySelector('input[type="file"]') as HTMLInputElement;
+    const oversizedFile = new File([new Uint8Array(maxImageSizeBytes + 1)], 'oversized.png', {
+      type: 'image/png',
+    });
+    Object.defineProperty(fileInput, 'files', {
+      configurable: true,
+      value: [oversizedFile],
+    });
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+
+    expect(component.imageError()).toBe('Image is too large. The maximum size is 2 MB.');
+    expect(imageUpload).not.toHaveBeenCalled();
+  });
+
   it('opens the context menu and toggles fullscreen with Escape support', async () => {
     const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
     const contextMenuEvent = new MouseEvent('contextmenu', {
@@ -1184,10 +1275,20 @@ describe('RichTextEditor', () => {
     });
     content.dispatchEvent(contextMenuEvent);
     fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(contextMenuEvent.defaultPrevented).toBe(true);
     expect(fixture.nativeElement.querySelector('[role="menu"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[role="menuitem"]')?.textContent).toContain('Cut');
+    const menu = fixture.nativeElement.querySelector('[role="menu"]') as HTMLElement;
+    const firstEnabledItem = menu.querySelector(
+      '[role="menuitem"]:not(:disabled)',
+    ) as HTMLButtonElement;
+    expect(document.activeElement).toBe(firstEnabledItem);
+    firstEnabledItem.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(menu.querySelector('[role="menuitem"]:last-child'));
 
     const fullscreenButton = fixture.nativeElement.querySelector(
       'button[aria-label="Full screen"]',

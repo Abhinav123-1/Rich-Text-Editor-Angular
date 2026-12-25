@@ -5,6 +5,7 @@
   --rte-text: #202124;
   --rte-muted: #5f6368;
   --rte-focus: #1a73e8;
+  --rte-error: #b3261e;
   display: block;
   overflow: visible;
   color: var(--rte-text);
@@ -19,6 +20,11 @@
     sans-serif;
 }
 
+.rte-search-panel__button:focus-visible {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 2px;
+}
+
 .rte-editor--dark {
   --rte-border: #5f6368;
   --rte-surface: #202124;
@@ -26,6 +32,7 @@
   --rte-text: #e8eaed;
   --rte-muted: #bdc1c6;
   --rte-focus: #8ab4f8;
+  --rte-error: #f28b82;
 }
 
 .rte-editor--dark .rte-dialog {
@@ -165,7 +172,7 @@
 
 .rte-clipboard-error {
   margin: 8px 12px;
-  color: #b3261e;
+  color: var(--rte-error);
   font-size: 0.875rem;
 }
 
@@ -288,10 +295,13 @@
   cursor: pointer;
 }
 
-.rte-insert-picker__item:hover,
-.rte-insert-picker__item:focus-visible {
+.rte-insert-picker__item:hover {
   background: color-mix(in srgb, var(--rte-focus) 12%, transparent);
-  outline: none;
+}
+
+.rte-insert-picker__item:focus-visible {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 1px;
 }
 
 .rte-insert-picker__item--character {
@@ -380,7 +390,7 @@
 
 .rte-dialog__error {
   margin: 0;
-  color: #b3261e;
+  color: var(--rte-error);
   font-size: 13px;
 }
 
@@ -429,7 +439,7 @@
 .rte-dialog__actions .rte-dialog__remove {
   margin-right: auto;
   padding-left: 0;
-  color: #b3261e;
+  color: var(--rte-error);
 }
 
 .rte-toolbar__select {
@@ -509,7 +519,9 @@
   top: calc(100% + 6px);
   left: 0;
   z-index: 5;
+  box-sizing: border-box;
   width: 304px;
+  max-width: calc(100vw - 24px);
   padding: 12px;
   color: var(--rte-text);
   background: var(--rte-surface);
@@ -607,7 +619,7 @@
 }
 
 .rte-actions__status--error {
-  color: #b3261e;
+  color: var(--rte-error);
 }
 
 .rte-actions__spacer {
@@ -751,8 +763,10 @@
   border-top: 1px solid var(--rte-border);
 }
 
-.rte-prosemirror:focus-visible {
-  outline: none;
+.rte-prosemirror:focus-visible,
+.rte-prosemirror.ProseMirror-focused {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: -2px;
 }
 
 .rte-prosemirror.ProseMirror-focused {
@@ -792,7 +806,7 @@
 
 .rte-validation-message {
   margin: 0 12px 8px;
-  color: #b3261e;
+  color: var(--rte-error);
   font-size: 0.875rem;
 }
 
@@ -828,7 +842,8 @@
 .rte-context-menu button:hover:not(:disabled),
 .rte-context-menu button:focus-visible {
   background: color-mix(in srgb, var(--rte-focus) 12%, transparent);
-  outline: none;
+  outline: 2px solid var(--rte-focus);
+  outline-offset: -2px;
 }
 
 .rte-context-menu button:disabled {
@@ -858,6 +873,11 @@
 .rte-editor--fullscreen .rte-content {
   min-height: calc(100vh - 190px);
   min-height: calc(100dvh - 190px);
+}
+
+.rte-editor :is(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 2px;
 }
 
 @media (max-width: 600px) {
