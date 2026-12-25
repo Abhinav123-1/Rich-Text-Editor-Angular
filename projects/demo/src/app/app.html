@@ -1,0 +1,17 @@
+<main class="demo-page">
+  <header class="demo-header">
+    <p class="demo-eyebrow">OPEN SOURCE ANGULAR COMPONENT</p>
+    <h1>Rich Text Editor</h1>
+    <p class="demo-description">
+      A clean starting point for writing. Format text, edit freely, and undo or redo whenever you
+      need.
+    </p>
+  </header>
+
+  <section class="demo-editor">
+    <rte-rich-text-editor [(value)]="content" [config]="editorConfig" />
+    <p class="demo-note">
+      Your content updates as you type. Keyboard shortcuts: Ctrl/⌘+B, Ctrl/⌘+I, Ctrl/⌘+Z.
+    </p>
+  </section>
+</main>
