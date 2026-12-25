@@ -28,7 +28,7 @@ export class Example {
 
 The `value` model contains sanitized HTML and updates as the user edits. The initial toolbar supports undo, redo, bold, italic, underline, and strikethrough. Keyboard shortcuts include Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl/⌘+B, Ctrl/⌘+I, and Ctrl/⌘+U.
 
-The full preset also provides superscript, subscript, font family and size, text and highlight colors, clear formatting, a Paragraph icon, a Heading dropdown (levels 1–6), and an icon control for visibly styled blockquotes. The `basic` preset shows the core formatting controls; use `full` (the default) or `custom` with feature flags to expose the extended controls.
+The full preset also provides superscript, subscript, font family and size, text and highlight colors, clear formatting, a Paragraph icon, a Heading dropdown (levels 1–6), and an icon control for visibly styled blockquotes. Paragraph formatting includes text alignment, ordered and unordered lists with nesting, indentation, line and paragraph spacing, and horizontal rules. The `basic` preset shows core formatting controls; use `full` (the default) or `custom` with feature flags to expose the extended controls.
 
 Use the optional `config` input to set the `placeholder`, `ariaLabel`, `theme` (`light` or `dark`), toolbar visibility, and available features. Global defaults can be provided with `provideRichTextEditor`.
 

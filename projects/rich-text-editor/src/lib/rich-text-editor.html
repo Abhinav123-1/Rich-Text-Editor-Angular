@@ -170,7 +170,7 @@
           (mousedown)="captureToolbarSelection()"
           (change)="onTextStyleChange('fontFamily', $event)"
         >
-          <option value="">{{ resolvedConfig().labels.defaultOption }}</option>
+          <option value="">{{ resolvedConfig().labels.fontFamily }}</option>
           @for (font of fontFamilies; track font.value) {
             <option [value]="font.value">{{ font.label }}</option>
           }
@@ -185,33 +185,322 @@
           (mousedown)="captureToolbarSelection()"
           (change)="onTextStyleChange('fontSize', $event)"
         >
-          <option value="">{{ resolvedConfig().labels.defaultOption }}</option>
+          <option value="">{{ resolvedConfig().labels.fontSize }}</option>
           @for (size of fontSizes; track size) {
             <option [value]="size + 'px'">{{ size }} px</option>
           }
         </select>
       }
       @if (resolvedConfig().features['textColor']) {
-        <input
-          class="rte-toolbar__color"
-          type="color"
-          [attr.aria-label]="resolvedConfig().labels.textColor"
-          [title]="resolvedConfig().labels.textColor"
-          [value]="colorInputValue(activeTextStyle().color, defaultTextColor)"
-          (mousedown)="captureToolbarSelection()"
-          (input)="onColorChange('color', $event)"
-        />
+        <div class="rte-toolbar__color-picker">
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__color-control"
+            [attr.aria-label]="resolvedConfig().labels.textColor"
+            [title]="resolvedConfig().labels.textColor"
+            aria-haspopup="true"
+            [attr.aria-expanded]="openColorPalette() === 'color'"
+            [style.--rte-current-color]="colorInputValue(activeTextStyle().color, defaultTextColor)"
+            (mousedown)="preserveSelection($event)"
+            (click)="toggleColorPalette('color')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="m8 16 4-10 4 10M9.5 12h5" />
+              <path class="rte-icon__color-mark" d="M5 20h14" />
+            </svg>
+          </button>
+          @if (openColorPalette() === 'color') {
+            <div
+              class="rte-color-palette"
+              role="group"
+              [attr.aria-label]="resolvedConfig().labels.textColor"
+            >
+              <span class="rte-color-palette__title">{{ resolvedConfig().labels.textColor }}</span>
+              <div class="rte-color-palette__swatches">
+                @for (color of colorPalette; track color) {
+                  <button
+                    type="button"
+                    class="rte-color-palette__swatch"
+                    [style.background-color]="color"
+                    [attr.aria-label]="resolvedConfig().labels.textColor + ' ' + color"
+                    [attr.title]="color"
+                    [attr.aria-pressed]="
+                      colorInputValue(activeTextStyle().color, defaultTextColor) === color
+                    "
+                    (mousedown)="preserveSelection($event)"
+                    (click)="selectPaletteColor('color', color)"
+                  ></button>
+                }
+              </div>
+              <label class="rte-color-palette__custom">
+                <span>{{ resolvedConfig().labels.customColor }}</span>
+                <input
+                  type="color"
+                  [attr.aria-label]="
+                    resolvedConfig().labels.textColor + ' ' + resolvedConfig().labels.customColor
+                  "
+                  [value]="colorInputValue(activeTextStyle().color, defaultTextColor)"
+                  (mousedown)="preserveSelection($event)"
+                  (input)="onColorChange('color', $event)"
+                />
+              </label>
+            </div>
+          }
+        </div>
       }
       @if (resolvedConfig().features['highlight']) {
-        <input
-          class="rte-toolbar__color rte-toolbar__color--highlight"
-          type="color"
-          [attr.aria-label]="resolvedConfig().labels.highlightColor"
-          [title]="resolvedConfig().labels.highlightColor"
-          [value]="colorInputValue(activeHighlight(), defaultHighlightColor)"
+        <div class="rte-toolbar__color-picker">
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__color-control"
+            [attr.aria-label]="resolvedConfig().labels.highlightColor"
+            [title]="resolvedConfig().labels.highlightColor"
+            aria-haspopup="true"
+            [attr.aria-expanded]="openColorPalette() === 'highlight'"
+            [style.--rte-current-color]="colorInputValue(activeHighlight(), defaultHighlightColor)"
+            (mousedown)="preserveSelection($event)"
+            (click)="toggleColorPalette('highlight')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="m14 4 6 6-8.5 8.5-6-6L14 4Z" />
+              <path d="m4 20 2-5 3 3-5 2Z" />
+              <path class="rte-icon__color-mark" d="M4 22h16" />
+            </svg>
+          </button>
+          @if (openColorPalette() === 'highlight') {
+            <div
+              class="rte-color-palette"
+              role="group"
+              [attr.aria-label]="resolvedConfig().labels.highlightColor"
+            >
+              <span class="rte-color-palette__title">
+                {{ resolvedConfig().labels.highlightColor }}
+              </span>
+              <div class="rte-color-palette__swatches">
+                @for (color of colorPalette; track color) {
+                  <button
+                    type="button"
+                    class="rte-color-palette__swatch"
+                    [style.background-color]="color"
+                    [attr.aria-label]="resolvedConfig().labels.highlightColor + ' ' + color"
+                    [attr.title]="color"
+                    [attr.aria-pressed]="
+                      colorInputValue(activeHighlight(), defaultHighlightColor) === color
+                    "
+                    (mousedown)="preserveSelection($event)"
+                    (click)="selectPaletteColor('highlight', color)"
+                  ></button>
+                }
+              </div>
+              <label class="rte-color-palette__custom">
+                <span>{{ resolvedConfig().labels.customColor }}</span>
+                <input
+                  type="color"
+                  [attr.aria-label]="
+                    resolvedConfig().labels.highlightColor +
+                    ' ' +
+                    resolvedConfig().labels.customColor
+                  "
+                  [value]="colorInputValue(activeHighlight(), defaultHighlightColor)"
+                  (mousedown)="preserveSelection($event)"
+                  (input)="onColorChange('highlight', $event)"
+                />
+              </label>
+            </div>
+          }
+        </div>
+      }
+      @if (
+        resolvedConfig().features['alignment'] ||
+        resolvedConfig().features['lists'] ||
+        resolvedConfig().features['indentation'] ||
+        resolvedConfig().features['lineSpacing'] ||
+        resolvedConfig().features['paragraphSpacing'] ||
+        resolvedConfig().features['horizontalRule']
+      ) {
+        <span class="rte-toolbar__separator" aria-hidden="true"></span>
+      }
+      @if (resolvedConfig().features['alignment']) {
+        <div
+          class="rte-toolbar__control-group"
+          role="group"
+          [attr.aria-label]="resolvedConfig().labels.textAlignment"
+        >
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--alignment"
+            [class.rte-toolbar__button--active]="activeAlignment() === 'left'"
+            [attr.aria-label]="resolvedConfig().labels.alignLeft"
+            [attr.aria-pressed]="activeAlignment() === 'left'"
+            [title]="resolvedConfig().labels.alignLeft"
+            (mousedown)="preserveSelection($event)"
+            (click)="setAlignment('left')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 6h18M3 12h12M3 18h16" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--alignment"
+            [class.rte-toolbar__button--active]="activeAlignment() === 'center'"
+            [attr.aria-label]="resolvedConfig().labels.alignCenter"
+            [attr.aria-pressed]="activeAlignment() === 'center'"
+            [title]="resolvedConfig().labels.alignCenter"
+            (mousedown)="preserveSelection($event)"
+            (click)="setAlignment('center')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M4 6h16M7 12h10M4 18h16" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--alignment"
+            [class.rte-toolbar__button--active]="activeAlignment() === 'right'"
+            [attr.aria-label]="resolvedConfig().labels.alignRight"
+            [attr.aria-pressed]="activeAlignment() === 'right'"
+            [title]="resolvedConfig().labels.alignRight"
+            (mousedown)="preserveSelection($event)"
+            (click)="setAlignment('right')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 6h18M9 12h12M5 18h16" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--alignment"
+            [class.rte-toolbar__button--active]="activeAlignment() === 'justify'"
+            [attr.aria-label]="resolvedConfig().labels.alignJustify"
+            [attr.aria-pressed]="activeAlignment() === 'justify'"
+            [title]="resolvedConfig().labels.alignJustify"
+            (mousedown)="preserveSelection($event)"
+            (click)="setAlignment('justify')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 6h18M3 12h18M3 18h18" />
+            </svg>
+          </button>
+        </div>
+      }
+      @if (resolvedConfig().features['lists']) {
+        <div
+          class="rte-toolbar__control-group"
+          role="group"
+          [attr.aria-label]="resolvedConfig().labels.listControls"
+        >
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--list"
+            [class.rte-toolbar__button--active]="activeList() === 'bullet'"
+            [attr.aria-label]="resolvedConfig().labels.bulletList"
+            [attr.aria-pressed]="activeList() === 'bullet'"
+            [title]="resolvedConfig().labels.bulletList"
+            (mousedown)="preserveSelection($event)"
+            (click)="toggleList('bullet')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle class="rte-icon__bullet" cx="5" cy="6" r="1.25" />
+              <circle class="rte-icon__bullet" cx="5" cy="12" r="1.25" />
+              <circle class="rte-icon__bullet" cx="5" cy="18" r="1.25" />
+              <path d="M10 6h10M10 12h10M10 18h10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--list"
+            [class.rte-toolbar__button--active]="activeList() === 'ordered'"
+            [attr.aria-label]="resolvedConfig().labels.orderedList"
+            [attr.aria-pressed]="activeList() === 'ordered'"
+            [title]="resolvedConfig().labels.orderedList"
+            (mousedown)="preserveSelection($event)"
+            (click)="toggleList('ordered')"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <text x="2.5" y="8">1.</text>
+              <text x="2.5" y="14">2.</text>
+              <text x="2.5" y="20">3.</text>
+              <path d="M10 6h10M10 12h10M10 18h10" />
+            </svg>
+          </button>
+        </div>
+      }
+      @if (resolvedConfig().features['indentation']) {
+        <div
+          class="rte-toolbar__control-group"
+          role="group"
+          [attr.aria-label]="resolvedConfig().labels.indentationControls"
+        >
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--indent"
+            [attr.aria-label]="resolvedConfig().labels.decreaseIndent"
+            [title]="resolvedConfig().labels.decreaseIndent"
+            [disabled]="!activeList() && activeIndent() === 0"
+            (mousedown)="preserveSelection($event)"
+            (click)="decreaseIndent()"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M10 6h11M10 12h11M10 18h11M8 12H3m0 0 4-4m-4 4 4 4" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="rte-toolbar__button rte-toolbar__button--indent"
+            [attr.aria-label]="resolvedConfig().labels.increaseIndent"
+            [title]="resolvedConfig().labels.increaseIndent"
+            [disabled]="!activeList() && activeIndent() >= maxIndentLevel"
+            (mousedown)="preserveSelection($event)"
+            (click)="increaseIndent()"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 6h11M3 12h11M3 18h11m2-6h5m0 0-4-4m4 4-4 4" />
+            </svg>
+          </button>
+        </div>
+      }
+      @if (resolvedConfig().features['lineSpacing']) {
+        <select
+          class="rte-toolbar__select rte-toolbar__select--line-spacing"
+          [attr.aria-label]="resolvedConfig().labels.lineSpacing"
+          [title]="resolvedConfig().labels.lineSpacing"
+          [value]="activeLineHeight()"
           (mousedown)="captureToolbarSelection()"
-          (input)="onColorChange('highlight', $event)"
-        />
+          (change)="onBlockSpacingChange('lineHeight', $event)"
+        >
+          <option value="">{{ resolvedConfig().labels.lineSpacing }}</option>
+          @for (option of lineHeightOptions(); track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      }
+      @if (resolvedConfig().features['paragraphSpacing']) {
+        <select
+          class="rte-toolbar__select rte-toolbar__select--paragraph-spacing"
+          [attr.aria-label]="resolvedConfig().labels.paragraphSpacing"
+          [title]="resolvedConfig().labels.paragraphSpacing"
+          [value]="activeParagraphSpacing()"
+          (mousedown)="captureToolbarSelection()"
+          (change)="onBlockSpacingChange('paragraphSpacing', $event)"
+        >
+          <option value="">{{ resolvedConfig().labels.paragraphSpacing }}</option>
+          @for (option of paragraphSpacingOptions(); track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      }
+      @if (resolvedConfig().features['horizontalRule']) {
+        <button
+          type="button"
+          class="rte-toolbar__button rte-toolbar__button--horizontal-rule"
+          [attr.aria-label]="resolvedConfig().labels.horizontalRule"
+          [title]="resolvedConfig().labels.horizontalRule"
+          (mousedown)="preserveSelection($event)"
+          (click)="insertHorizontalRule()"
+        >
+          <span aria-hidden="true">―</span>
+        </button>
       }
       @if (resolvedConfig().features['clearFormatting']) {
         <button

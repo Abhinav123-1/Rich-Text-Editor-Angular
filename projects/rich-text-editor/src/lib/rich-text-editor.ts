@@ -4,6 +4,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  HostListener,
   ViewChild,
   ViewEncapsulation,
   computed,
@@ -15,27 +16,114 @@ import {
   signal,
 } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { baseKeymap, lift, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
+import { baseKeymap, createParagraphNear, lift, toggleMark, wrapIn } from 'prosemirror-commands';
 import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import type { Mark as ProseMirrorMark, Node as ProseMirrorNode } from 'prosemirror-model';
+import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
+import type { Attrs, Mark as ProseMirrorMark, Node as ProseMirrorNode } from 'prosemirror-model';
 import { EditorState, Plugin, type Command, type SelectionBookmark } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { RICH_TEXT_EDITOR_CONFIG, resolveEditorConfig } from './config';
 import {
   DEFAULT_HIGHLIGHT_COLOR,
   DEFAULT_TEXT_COLOR,
+  MAX_INDENT_LEVEL,
   editorSchema,
+  sanitizeAlignment,
   sanitizeColor,
   sanitizeFontFamily,
   sanitizeFontSize,
+  sanitizeIndent,
+  sanitizeLineHeight,
+  sanitizeParagraphSpacing,
+  type BlockAttrs,
 } from './schema';
 import { documentNodeToHtml, valueToDocumentNode } from './serialization';
-import { FONT_FAMILIES, FONT_SIZES, type RichTextEditorConfig } from './models';
+import {
+  FONT_FAMILIES,
+  FONT_SIZES,
+  LINE_HEIGHTS,
+  PARAGRAPH_SPACINGS,
+  type EditorAlignment,
+  type RichTextEditorConfig,
+} from './models';
 
 type ToolbarMark = 'bold' | 'italic' | 'underline' | 'strike' | 'superscript' | 'subscript';
 type TextStyleProperty = 'fontFamily' | 'fontSize' | 'color';
 type BlockFormat = 'paragraph' | `heading${1 | 2 | 3 | 4 | 5 | 6}`;
+type ListKind = 'bullet' | 'ordered';
+type ColorProperty = 'color' | 'highlight';
+
+const COLOR_PALETTE = [
+  '#000000',
+  '#434343',
+  '#666666',
+  '#999999',
+  '#b7b7b7',
+  '#cccccc',
+  '#d9d9d9',
+  '#efefef',
+  '#f3f3f3',
+  '#ffffff',
+  '#b31412',
+  '#d93025',
+  '#e37400',
+  '#f9ab00',
+  '#188038',
+  '#007b83',
+  '#1967d2',
+  '#5e35b1',
+  '#9334e6',
+  '#c5221f',
+  '#f8d7da',
+  '#fce8e6',
+  '#fce5cd',
+  '#fff2cc',
+  '#d9ead3',
+  '#d0e0e3',
+  '#cfe2f3',
+  '#d9d2e9',
+  '#ead1dc',
+  '#f4cccc',
+  '#ea4335',
+  '#f4511e',
+  '#ff9900',
+  '#fbbc04',
+  '#34a853',
+  '#00acc1',
+  '#4285f4',
+  '#673ab7',
+  '#a142f4',
+  '#e52592',
+  '#7f1d1d',
+  '#9a3412',
+  '#9a6700',
+  '#3f6212',
+  '#115e59',
+  '#075985',
+  '#1e40af',
+  '#4c1d95',
+  '#831843',
+  '#78350f',
+  '#fca5a5',
+  '#fdba74',
+  '#fde047',
+  '#bef264',
+  '#5eead4',
+  '#7dd3fc',
+  '#93c5fd',
+  '#c4b5fd',
+  '#f0abfc',
+  '#f9a8d4',
+];
+
+const LINE_HEIGHT_LABELS = [
+  'lineSingle',
+  'lineTight',
+  'lineNormal',
+  'lineRelaxed',
+  'lineDouble',
+] as const;
 
 const MARK_NAMES: Record<ToolbarMark, string> = {
   bold: 'strong',
@@ -81,6 +169,11 @@ export class RichTextEditor implements AfterViewInit {
   readonly activeBlockquote = signal(false);
   readonly activeTextStyle = signal({ fontFamily: '', fontSize: '', color: '' });
   readonly activeHighlight = signal('');
+  readonly activeAlignment = signal<EditorAlignment | null>(null);
+  readonly activeList = signal<ListKind | null>(null);
+  readonly activeLineHeight = signal('');
+  readonly activeParagraphSpacing = signal('');
+  readonly activeIndent = signal(0);
   readonly blockOptions = computed(() => {
     const labels = this.resolvedConfig().labels;
     return [
@@ -92,10 +185,33 @@ export class RichTextEditor implements AfterViewInit {
       { value: 'heading6' as BlockFormat, label: labels.heading6 },
     ];
   });
+  readonly lineHeightOptions = computed(() => {
+    const labels = this.resolvedConfig().labels;
+    return LINE_HEIGHTS.map((value, index) => ({
+      value,
+      label: labels[LINE_HEIGHT_LABELS[index]],
+    }));
+  });
+  readonly paragraphSpacingOptions = computed(() => {
+    const labels = this.resolvedConfig().labels;
+    const spacingLabels = {
+      none: labels.spacingNone,
+      small: labels.spacingSmall,
+      medium: labels.spacingMedium,
+      large: labels.spacingLarge,
+    };
+    return PARAGRAPH_SPACINGS.map((spacing) => ({
+      value: spacing.value,
+      label: spacingLabels[spacing.label],
+    }));
+  });
   readonly fontFamilies = FONT_FAMILIES;
   readonly fontSizes = FONT_SIZES;
+  readonly colorPalette = COLOR_PALETTE;
   readonly defaultTextColor = DEFAULT_TEXT_COLOR;
   readonly defaultHighlightColor = DEFAULT_HIGHLIGHT_COLOR;
+  readonly openColorPalette = signal<ColorProperty | null>(null);
+  readonly maxIndentLevel = MAX_INDENT_LEVEL;
   readonly canUndo = signal(false);
   readonly canRedo = signal(false);
 
@@ -147,6 +263,16 @@ export class RichTextEditor implements AfterViewInit {
     if (config.features['underline'])
       markShortcuts['Mod-u'] = toggleMark(editorSchema.marks['underline']);
     if (Object.keys(markShortcuts).length > 0) plugins.push(keymap(markShortcuts));
+    if (config.features['lists']) {
+      const listItem = editorSchema.nodes['list_item'];
+      plugins.push(
+        keymap({
+          Tab: sinkListItem(listItem),
+          'Shift-Tab': liftListItem(listItem),
+          Enter: splitListItem(listItem),
+        }),
+      );
+    }
     plugins.push(
       keymap(baseKeymap),
       this.placeholderPlugin(config.placeholder || config.labels.placeholderDefault),
@@ -202,6 +328,29 @@ export class RichTextEditor implements AfterViewInit {
     this.toolbarSelection = null;
   }
 
+  @HostListener('document:mousedown', ['$event'])
+  closeColorPaletteOnOutsideClick(event: MouseEvent): void {
+    const target = event.target;
+    if (!(target instanceof Element) || !target.closest('.rte-toolbar__color-picker')) {
+      this.openColorPalette.set(null);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  closeColorPaletteOnEscape(): void {
+    this.openColorPalette.set(null);
+  }
+
+  toggleColorPalette(property: ColorProperty): void {
+    this.captureToolbarSelection();
+    this.openColorPalette.update((open) => (open === property ? null : property));
+  }
+
+  selectPaletteColor(property: ColorProperty, color: string): void {
+    this.setColor(property, color);
+    this.openColorPalette.set(null);
+  }
+
   private restoreToolbarSelection(): void {
     const view = this.editorView;
     const bookmark = this.toolbarSelection;
@@ -217,13 +366,112 @@ export class RichTextEditor implements AfterViewInit {
     const value = event.currentTarget.value;
     const heading = /^heading([1-6])$/.exec(value);
     if (heading) {
-      this.runCommand(setBlockType(editorSchema.nodes['heading'], { level: Number(heading[1]) }));
+      this.setHeadingLevel(Number(heading[1]));
     }
   }
 
   setParagraph(): void {
     this.restoreToolbarSelection();
-    this.runCommand(setBlockType(editorSchema.nodes['paragraph']));
+    const paragraph = editorSchema.nodes['paragraph'];
+    this.transformSelectedBlocks((node) => ({
+      type: paragraph,
+      attrs: this.preserveBlockAttrs(node),
+    }));
+  }
+
+  private setHeadingLevel(level: number): void {
+    const heading = editorSchema.nodes['heading'];
+    this.transformSelectedBlocks((node) => ({
+      type: heading,
+      attrs: this.preserveBlockAttrs(node, { level }),
+    }));
+  }
+
+  setAlignment(alignment: EditorAlignment): void {
+    this.restoreToolbarSelection();
+    const normalized = sanitizeAlignment(alignment);
+    if (!normalized) return;
+    this.updateSelectedBlocks((attrs) => ({ ...attrs, textAlign: normalized }));
+  }
+
+  toggleList(kind: ListKind): void {
+    this.restoreToolbarSelection();
+    const view = this.editorView;
+    if (!view) return;
+
+    const listType = editorSchema.nodes[kind === 'bullet' ? 'bullet_list' : 'ordered_list'];
+    const currentList = this.findListAncestor();
+    if (currentList) {
+      if (currentList.type === listType) {
+        this.runCommand(liftListItem(editorSchema.nodes['list_item']));
+      } else {
+        const listItem = editorSchema.nodes['list_item'];
+        if (liftListItem(listItem)(view.state, view.dispatch, view)) {
+          wrapInList(listType)(view.state, view.dispatch, view);
+        }
+        view.focus();
+      }
+      return;
+    }
+
+    this.runCommand(wrapInList(listType));
+  }
+
+  increaseIndent(): void {
+    this.restoreToolbarSelection();
+    if (this.findListAncestor()) {
+      this.runCommand(sinkListItem(editorSchema.nodes['list_item']));
+      return;
+    }
+
+    this.updateSelectedBlocks((attrs) => ({
+      ...attrs,
+      indent: sanitizeIndent(Number(attrs['indent'] ?? 0) + 1),
+    }));
+  }
+
+  decreaseIndent(): void {
+    this.restoreToolbarSelection();
+    if (this.findListAncestor()) {
+      this.runCommand(liftListItem(editorSchema.nodes['list_item']));
+      return;
+    }
+
+    this.updateSelectedBlocks((attrs) => ({
+      ...attrs,
+      indent: sanitizeIndent(Number(attrs['indent'] ?? 0) - 1),
+    }));
+  }
+
+  onBlockSpacingChange(property: 'lineHeight' | 'paragraphSpacing', event: Event): void {
+    if (!(event.currentTarget instanceof HTMLSelectElement)) return;
+    this.restoreToolbarSelection();
+    const value = event.currentTarget.value;
+    const normalized =
+      property === 'lineHeight'
+        ? value === ''
+          ? null
+          : sanitizeLineHeight(value)
+        : value === ''
+          ? null
+          : sanitizeParagraphSpacing(value);
+    if (value !== '' && !normalized) return;
+
+    this.updateSelectedBlocks((attrs) =>
+      property === 'lineHeight'
+        ? { ...attrs, lineHeight: normalized }
+        : { ...attrs, marginBottom: normalized },
+    );
+  }
+
+  insertHorizontalRule(): void {
+    const view = this.editorView;
+    if (!view) return;
+    this.restoreToolbarSelection();
+    const rule = editorSchema.nodes['horizontal_rule'].create();
+    view.dispatch(view.state.tr.replaceSelectionWith(rule).scrollIntoView());
+    createParagraphNear(view.state, view.dispatch, view);
+    view.focus();
   }
 
   toggleBlockquote(): void {
@@ -264,9 +512,14 @@ export class RichTextEditor implements AfterViewInit {
     return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
   }
 
-  onColorChange(property: 'color' | 'highlight', event: Event): void {
+  onColorChange(property: ColorProperty, event: Event): void {
     if (!(event.currentTarget instanceof HTMLInputElement)) return;
-    const color = sanitizeColor(event.currentTarget.value);
+    this.setColor(property, event.currentTarget.value);
+    this.openColorPalette.set(null);
+  }
+
+  private setColor(property: ColorProperty, value: string): void {
+    const color = sanitizeColor(value);
     if (!color) return;
 
     this.restoreToolbarSelection();
@@ -333,6 +586,82 @@ export class RichTextEditor implements AfterViewInit {
     if (!view) return;
     command(view.state, view.dispatch, view);
     view.focus();
+  }
+
+  private findListAncestor(): ProseMirrorNode | null {
+    const selection = this.editorView?.state.selection;
+    if (!selection) return null;
+    const { $from, $to } = selection;
+
+    for (let depth = $from.depth; depth > 0; depth--) {
+      const node = $from.node(depth);
+      if (
+        node.type !== editorSchema.nodes['bullet_list'] &&
+        node.type !== editorSchema.nodes['ordered_list']
+      ) {
+        continue;
+      }
+
+      const position = $from.before(depth);
+      if ($to.depth >= depth && $to.node(depth) === node && $to.before(depth) === position) {
+        return node;
+      }
+    }
+
+    return null;
+  }
+
+  private updateSelectedBlocks(update: (attrs: Attrs) => Attrs): void {
+    this.transformSelectedBlocks((node) => ({
+      type: node.type,
+      attrs: update(node.attrs),
+    }));
+  }
+
+  private transformSelectedBlocks(
+    transform: (node: ProseMirrorNode) => { type: ProseMirrorNode['type']; attrs: Attrs },
+  ): void {
+    const view = this.editorView;
+    if (!view) return;
+
+    const { state } = view;
+    const { selection } = state;
+    const blocks = new Map<number, ProseMirrorNode>();
+    const isFormatBlock = (node: ProseMirrorNode) =>
+      node.type === editorSchema.nodes['paragraph'] || node.type === editorSchema.nodes['heading'];
+
+    if (selection.empty) {
+      for (let depth = selection.$from.depth; depth > 0; depth--) {
+        const node = selection.$from.node(depth);
+        if (isFormatBlock(node)) {
+          blocks.set(selection.$from.before(depth), node);
+          break;
+        }
+      }
+    } else {
+      state.doc.nodesBetween(selection.from, selection.to, (node, position) => {
+        if (isFormatBlock(node)) blocks.set(position, node);
+      });
+    }
+
+    let transaction = state.tr;
+    for (const [position, node] of blocks) {
+      const { type, attrs } = transform(node);
+      transaction = transaction.setNodeMarkup(position, type, attrs, node.marks);
+    }
+    if (transaction.docChanged) view.dispatch(transaction);
+    view.focus();
+  }
+
+  private preserveBlockAttrs(node: ProseMirrorNode, extra: Attrs = {}): Attrs {
+    return {
+      textAlign: node.attrs['textAlign'],
+      lineHeight: node.attrs['lineHeight'],
+      marginTop: node.attrs['marginTop'],
+      marginBottom: node.attrs['marginBottom'],
+      indent: node.attrs['indent'],
+      ...extra,
+    };
   }
 
   private applyTextStyle(property: TextStyleProperty, value: string): void {
@@ -457,6 +786,27 @@ export class RichTextEditor implements AfterViewInit {
         (depth) => selection.$from.node(depth).type === editorSchema.nodes['blockquote'],
       ),
     );
+    let activeList: ListKind | null = null;
+    for (let depth = selection.$from.depth; depth > 0; depth--) {
+      const node = selection.$from.node(depth);
+      if (node.type === editorSchema.nodes['bullet_list']) {
+        activeList = 'bullet';
+        break;
+      }
+      if (node.type === editorSchema.nodes['ordered_list']) {
+        activeList = 'ordered';
+        break;
+      }
+    }
+    this.activeList.set(activeList);
+    this.activeAlignment.set(sanitizeAlignment(parent.attrs['textAlign']));
+    this.activeLineHeight.set(
+      typeof parent.attrs['lineHeight'] === 'string' ? parent.attrs['lineHeight'] : '',
+    );
+    this.activeParagraphSpacing.set(
+      typeof parent.attrs['marginBottom'] === 'string' ? parent.attrs['marginBottom'] : '',
+    );
+    this.activeIndent.set(sanitizeIndent(parent.attrs['indent']));
     this.activeTextStyle.set({
       fontFamily:
         typeof textStyleAttrs?.['fontFamily'] === 'string' ? textStyleAttrs['fontFamily'] : '',
@@ -475,9 +825,22 @@ export class RichTextEditor implements AfterViewInit {
       props: {
         decorations: (state) => {
           if (state.doc.textContent || !placeholder) return null;
+          let position: number | null = null;
+          const { $from } = state.selection;
+          if ($from.parent.isTextblock && $from.parent.content.size === 0) {
+            position = $from.start();
+          } else {
+            state.doc.descendants((node, nodePosition) => {
+              if (position === null && node.isTextblock && node.content.size === 0) {
+                position = nodePosition + 1;
+              }
+            });
+          }
+          if (position === null) return null;
+
           return DecorationSet.create(state.doc, [
             Decoration.widget(
-              1,
+              position,
               () => {
                 const element = document.createElement('span');
                 element.className = 'rte-placeholder';

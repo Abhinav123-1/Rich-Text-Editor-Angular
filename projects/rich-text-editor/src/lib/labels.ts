@@ -30,12 +30,15 @@ export interface EditorLabels {
   highlightColor: string;
   customColor: string;
   clearFormatting: string;
+  textAlignment: string;
   alignLeft: string;
   alignCenter: string;
   alignRight: string;
   alignJustify: string;
   bulletList: string;
   orderedList: string;
+  listControls: string;
+  indentationControls: string;
   decreaseIndent: string;
   increaseIndent: string;
   lineSpacing: string;
@@ -176,12 +179,15 @@ export const DEFAULT_LABELS: EditorLabels = {
   highlightColor: 'Highlight color',
   customColor: 'Custom color',
   clearFormatting: 'Clear formatting',
+  textAlignment: 'Text alignment',
   alignLeft: 'Align left',
   alignCenter: 'Align center',
   alignRight: 'Align right',
   alignJustify: 'Justify',
   bulletList: 'Bulleted list',
   orderedList: 'Numbered list',
+  listControls: 'List formatting',
+  indentationControls: 'Indentation',
   decreaseIndent: 'Decrease indent',
   increaseIndent: 'Increase indent',
   lineSpacing: 'Line spacing',

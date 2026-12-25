@@ -2,12 +2,29 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { RichTextEditor } from './rich-text-editor';
 
-function selectEditorText(editor: HTMLElement): void {
-  const paragraph = editor.querySelector('p');
+function selectEditorText(editor: HTMLElement, paragraphIndex = 0): void {
+  const paragraph = editor.querySelectorAll('p')[paragraphIndex];
   if (!paragraph) throw new Error('Expected the editor to contain a paragraph.');
 
   const range = document.createRange();
   range.selectNodeContents(paragraph);
+  editor.focus();
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  document.dispatchEvent(new Event('selectionchange'));
+}
+
+function selectEditorParagraphRange(editor: HTMLElement): void {
+  const paragraphs = editor.querySelectorAll('p');
+  const first = paragraphs[0];
+  const last = paragraphs[paragraphs.length - 1];
+  if (!first?.firstChild || !last?.lastChild) {
+    throw new Error('Expected the editor to contain paragraphs with text.');
+  }
+
+  const range = document.createRange();
+  range.setStart(first.firstChild, 0);
+  range.setEnd(last.lastChild, last.lastChild.textContent?.length ?? 0);
   editor.focus();
   window.getSelection()?.removeAllRanges();
   window.getSelection()?.addRange(range);
@@ -58,7 +75,7 @@ describe('RichTextEditor', () => {
     const toolbar = fixture.nativeElement.querySelector('[role="toolbar"]') as HTMLElement;
 
     expect(editor.getAttribute('aria-multiline')).toBe('true');
-    expect(toolbar.querySelectorAll('button').length).toBe(11);
+    expect(toolbar.querySelectorAll('button').length).toBe(22);
     for (const label of [
       'Paragraph',
       'Paragraph style',
@@ -71,8 +88,44 @@ describe('RichTextEditor', () => {
       'Text color',
       'Highlight color',
       'Clear formatting',
+      'Text alignment',
+      'Align left',
+      'Align center',
+      'Align right',
+      'Justify',
+      'Bulleted list',
+      'Numbered list',
+      'List formatting',
+      'Indentation',
+      'Decrease indent',
+      'Increase indent',
+      'Line spacing',
+      'Paragraph spacing',
+      'Horizontal rule',
     ]) {
       expect(toolbar.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+    }
+    for (const label of [
+      'Heading',
+      'Font family',
+      'Font size',
+      'Line spacing',
+      'Paragraph spacing',
+    ]) {
+      expect(
+        (toolbar.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement).options[0]
+          .textContent,
+      ).toBe(label);
+    }
+    for (const label of ['Bulleted list', 'Numbered list', 'Decrease indent', 'Increase indent']) {
+      expect(
+        toolbar.querySelector(`button[aria-label="${label}"] svg[aria-hidden="true"]`),
+      ).not.toBeNull();
+    }
+    for (const label of ['Text color', 'Highlight color']) {
+      expect(
+        toolbar.querySelector(`button[aria-label="${label}"] svg[aria-hidden="true"]`),
+      ).not.toBeNull();
     }
   });
 
@@ -174,16 +227,28 @@ describe('RichTextEditor', () => {
     fontSize.dispatchEvent(new Event('change', { bubbles: true }));
     fixture.detectChanges();
 
+    const textColorButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Text color"]',
+    ) as HTMLButtonElement;
+    textColorButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    textColorButton.click();
+    fixture.detectChanges();
     const textColor = fixture.nativeElement.querySelector(
-      '[aria-label="Text color"]',
+      'input[aria-label="Text color Custom color"]',
     ) as HTMLInputElement;
     textColor.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     textColor.value = '#dc2626';
     textColor.dispatchEvent(new Event('input', { bubbles: true }));
     fixture.detectChanges();
 
+    const highlightColorButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Highlight color"]',
+    ) as HTMLButtonElement;
+    highlightColorButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    highlightColorButton.click();
+    fixture.detectChanges();
     const highlightColor = fixture.nativeElement.querySelector(
-      '[aria-label="Highlight color"]',
+      'input[aria-label="Highlight color Custom color"]',
     ) as HTMLInputElement;
     highlightColor.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     highlightColor.value = '#fef08a';
@@ -216,8 +281,46 @@ describe('RichTextEditor', () => {
     expect(component.activeHighlight()).toBe('');
     expect(fontFamily.value).toBe('');
     expect(fontSize.value).toBe('');
-    expect(textColor.value).toBe('#111827');
-    expect(highlightColor.value).toBe('#fff59d');
+    expect(textColorButton.style.getPropertyValue('--rte-current-color')).toBe('#111827');
+    expect(highlightColorButton.style.getPropertyValue('--rte-current-color')).toBe('#fff59d');
+  });
+
+  it('applies solid text and highlight colors from the swatch palettes', async () => {
+    component.value.set('<p>Palette colors</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content);
+
+    const highlightColorButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Highlight color"]',
+    ) as HTMLButtonElement;
+    highlightColorButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    highlightColorButton.click();
+    fixture.detectChanges();
+    (
+      fixture.nativeElement.querySelector(
+        'button[aria-label="Highlight color #fff2cc"]',
+      ) as HTMLButtonElement
+    ).click();
+
+    const textColorButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Text color"]',
+    ) as HTMLButtonElement;
+    textColorButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    textColorButton.click();
+    fixture.detectChanges();
+    (
+      fixture.nativeElement.querySelector(
+        'button[aria-label="Text color #d93025"]',
+      ) as HTMLButtonElement
+    ).click();
+    expect(component.value()).toContain('rgb(217, 48, 37)');
+    expect(component.value()).toContain('rgb(255, 242, 204)');
+    expect(getComputedStyle(content.querySelector('mark') as HTMLElement).color).toBe(
+      'rgb(217, 48, 37)',
+    );
   });
 
   it('supports heading levels, blockquotes, and clearing formatting', async () => {
@@ -266,5 +369,184 @@ describe('RichTextEditor', () => {
     (fixture.nativeElement.querySelector('[aria-label="Blockquote"]') as HTMLButtonElement).click();
     expect(content.querySelector('blockquote')).toBeNull();
     expect(content.querySelector('p')?.textContent).toBe('Hello');
+  });
+
+  it('applies alignment, indentation, and paragraph spacing and inserts a divider', async () => {
+    component.value.set('<p>First</p><p>Second</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content, 1);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Align center"]') as HTMLButtonElement
+    ).click();
+    const secondParagraph = content.querySelectorAll('p')[1] as HTMLParagraphElement;
+    expect(secondParagraph.style.textAlign).toBe('center');
+
+    const increaseIndent = fixture.nativeElement.querySelector(
+      '[aria-label="Increase indent"]',
+    ) as HTMLButtonElement;
+    const decreaseIndent = fixture.nativeElement.querySelector(
+      '[aria-label="Decrease indent"]',
+    ) as HTMLButtonElement;
+    increaseIndent.click();
+    fixture.detectChanges();
+    expect((content.querySelectorAll('p')[1] as HTMLParagraphElement).style.marginLeft).toBe(
+      '24px',
+    );
+    decreaseIndent.click();
+    fixture.detectChanges();
+    expect((content.querySelectorAll('p')[1] as HTMLParagraphElement).style.marginLeft).toBe('');
+    expect(decreaseIndent.disabled).toBe(true);
+    increaseIndent.click();
+    fixture.detectChanges();
+
+    const lineSpacing = fixture.nativeElement.querySelector(
+      '[aria-label="Line spacing"]',
+    ) as HTMLSelectElement;
+    lineSpacing.value = '1.5';
+    lineSpacing.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect((content.querySelectorAll('p')[1] as HTMLParagraphElement).style.lineHeight).toBe('1.5');
+
+    const paragraphSpacing = fixture.nativeElement.querySelector(
+      '[aria-label="Paragraph spacing"]',
+    ) as HTMLSelectElement;
+    paragraphSpacing.value = '8px';
+    paragraphSpacing.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect((content.querySelectorAll('p')[1] as HTMLParagraphElement).style.marginBottom).toBe(
+      '8px',
+    );
+    expect(component.value()).toContain('text-align: center');
+    expect(component.value()).toContain('line-height: 1.5');
+    expect(component.value()).toContain('margin-bottom: 8px');
+
+    const heading = fixture.nativeElement.querySelector(
+      '[aria-label="Heading"]',
+    ) as HTMLSelectElement;
+    heading.value = 'heading2';
+    heading.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    const styledHeading = content.querySelector('h2') as HTMLHeadingElement;
+    expect(styledHeading.style.textAlign).toBe('center');
+    expect(styledHeading.style.lineHeight).toBe('1.5');
+    expect(styledHeading.style.marginBottom).toBe('8px');
+    expect(styledHeading.style.marginLeft).toBe('24px');
+
+    (fixture.nativeElement.querySelector('[aria-label="Paragraph"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const restoredParagraph = content.querySelectorAll('p')[1] as HTMLParagraphElement;
+    expect(restoredParagraph.style.textAlign).toBe('center');
+    expect(restoredParagraph.style.lineHeight).toBe('1.5');
+    expect(restoredParagraph.style.marginBottom).toBe('8px');
+    expect(restoredParagraph.style.marginLeft).toBe('24px');
+
+    component.value.set('<p>Divider</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    selectEditorText(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Horizontal rule"]') as HTMLButtonElement
+    ).click();
+    expect(content.querySelector('hr')).not.toBeNull();
+  });
+
+  it('creates ordered, unordered, and nested lists and indents list items', async () => {
+    component.value.set('<p>First</p><p>Second</p>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorParagraphRange(content);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Bulleted list"]') as HTMLButtonElement
+    ).click();
+    expect(content.querySelectorAll('ul > li')).toHaveLength(2);
+
+    (
+      fixture.nativeElement.querySelector('[aria-label="Numbered list"]') as HTMLButtonElement
+    ).click();
+    expect(content.querySelectorAll('ol > li')).toHaveLength(2);
+
+    (
+      fixture.nativeElement.querySelector('[aria-label="Numbered list"]') as HTMLButtonElement
+    ).click();
+    expect(content.querySelector('ol, ul')).toBeNull();
+
+    component.value.set('<ul><li><p>First</p></li><li><p>Second</p></li></ul>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    selectEditorText(content, 1);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Increase indent"]') as HTMLButtonElement
+    ).click();
+    expect(content.querySelector('ul > li > ul > li p')?.textContent).toBe('Second');
+
+    (
+      fixture.nativeElement.querySelector('[aria-label="Decrease indent"]') as HTMLButtonElement
+    ).click();
+    expect(content.querySelectorAll('ul > li')).toHaveLength(2);
+  });
+
+  it('continues an ordered list with the next item when Enter is pressed', async () => {
+    component.value.set('<ol><li><p>First item</p></li></ol>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    const text = content.querySelector('ol > li > p')?.firstChild;
+    if (!text) throw new Error('Expected the ordered list to contain text.');
+
+    const range = document.createRange();
+    range.setStart(text, text.textContent?.length ?? 0);
+    range.collapse(true);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    content.focus();
+
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    content.dispatchEvent(enter);
+    fixture.detectChanges();
+
+    expect(enter.defaultPrevented).toBe(true);
+    expect(content.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(content.querySelectorAll('ol > li > p')[1]?.textContent).toBe('');
+  });
+
+  it('keeps the empty-editor placeholder inside the paragraph when starting an ordered list', async () => {
+    component.value.set('');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    (
+      fixture.nativeElement.querySelector('[aria-label="Numbered list"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const placeholder = content.querySelector('.rte-placeholder');
+    expect(placeholder?.parentElement?.tagName).toBe('P');
+    expect(placeholder?.closest('ol > li')).not.toBeNull();
+  });
+
+  it('keeps neighboring bullet items when changing one item to a numbered list', async () => {
+    component.value.set('<ul><li><p>Keep bullets</p></li><li><p>Use numbers</p></li></ul>');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.querySelector('.rte-prosemirror') as HTMLElement;
+    selectEditorText(content, 1);
+    (
+      fixture.nativeElement.querySelector('[aria-label="Numbered list"]') as HTMLButtonElement
+    ).click();
+
+    expect(content.querySelector('ul > li p')?.textContent).toBe('Keep bullets');
+    expect(content.querySelector('ol > li p')?.textContent).toBe('Use numbers');
   });
 });

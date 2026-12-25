@@ -1,12 +1,12 @@
 .rte-editor {
-  --rte-border: #d7dce3;
+  --rte-border: #dadce0;
   --rte-surface: #ffffff;
-  --rte-toolbar-surface: #f8fafc;
-  --rte-text: #182230;
-  --rte-muted: #657185;
-  --rte-focus: #5268e8;
+  --rte-toolbar-surface: #f8f9fa;
+  --rte-text: #202124;
+  --rte-muted: #5f6368;
+  --rte-focus: #1a73e8;
   display: block;
-  overflow: hidden;
+  overflow: visible;
   color: var(--rte-text);
   background: var(--rte-surface);
   border: 1px solid var(--rte-border);
@@ -20,15 +20,17 @@
 }
 
 .rte-editor--dark {
-  --rte-border: #394354;
-  --rte-surface: #171d28;
-  --rte-toolbar-surface: #202837;
-  --rte-text: #edf2fa;
-  --rte-muted: #a6b0c1;
-  --rte-focus: #9aa8ff;
+  --rte-border: #5f6368;
+  --rte-surface: #202124;
+  --rte-toolbar-surface: #292a2d;
+  --rte-text: #e8eaed;
+  --rte-muted: #bdc1c6;
+  --rte-focus: #8ab4f8;
 }
 
 .rte-toolbar {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -37,6 +39,7 @@
   padding: 6px 10px;
   background: var(--rte-toolbar-surface);
   border-bottom: 1px solid var(--rte-border);
+  border-radius: 11px 11px 0 0;
 }
 
 .rte-toolbar__button {
@@ -56,7 +59,7 @@
 
 .rte-toolbar__button:hover:not(:disabled),
 .rte-toolbar__button--active {
-  background: color-mix(in srgb, var(--rte-focus) 14%, transparent);
+  background: color-mix(in srgb, var(--rte-focus) 12%, transparent);
 }
 
 .rte-toolbar__button:focus-visible {
@@ -92,6 +95,58 @@
   font-size: 19px;
 }
 
+.rte-toolbar__control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.rte-toolbar__button--alignment svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+
+.rte-toolbar__button--list svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.rte-toolbar__button--list .rte-icon__bullet {
+  fill: currentColor;
+  stroke: none;
+}
+
+.rte-toolbar__button--list text {
+  fill: currentColor;
+  stroke: none;
+  font-family: Arial, sans-serif;
+  font-size: 6px;
+  font-weight: 600;
+}
+
+.rte-toolbar__button--indent svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.rte-toolbar__button--horizontal-rule {
+  font-size: 20px;
+}
+
 .rte-toolbar__button--clear {
   width: auto;
   padding: 0 7px;
@@ -123,24 +178,127 @@
   width: 90px;
 }
 
-.rte-toolbar__select:focus-visible,
-.rte-toolbar__color:focus-visible {
+.rte-toolbar__select--line-spacing {
+  width: 100px;
+}
+
+.rte-toolbar__select--paragraph-spacing {
+  width: 122px;
+}
+
+.rte-toolbar__select:focus-visible {
   outline: 2px solid var(--rte-focus);
   outline-offset: 1px;
 }
 
-.rte-toolbar__color {
-  width: 36px;
-  height: 34px;
-  padding: 3px;
+.rte-toolbar__color-control {
+  position: relative;
+  color: var(--rte-text);
+}
+
+.rte-toolbar__color-control:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--rte-focus) 8%, transparent);
+}
+
+.rte-toolbar__color-control:focus-visible {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 1px;
+}
+
+.rte-toolbar__color-control svg {
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.rte-toolbar__color-control .rte-icon__color-mark {
+  fill: var(--rte-current-color);
+  stroke: none;
+}
+
+.rte-toolbar__color-picker {
+  position: relative;
+  display: inline-flex;
+}
+
+.rte-color-palette {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  width: 304px;
+  padding: 12px;
+  color: var(--rte-text);
   background: var(--rte-surface);
   border: 1px solid var(--rte-border);
-  border-radius: 7px;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(60 64 67 / 24%);
+}
+
+.rte-color-palette__title {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--rte-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rte-color-palette__swatches {
+  display: grid;
+  grid-template-columns: repeat(10, 24px);
+  gap: 5px;
+}
+
+.rte-color-palette__swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgb(60 64 67 / 16%);
+  border-radius: 4px;
   cursor: pointer;
 }
 
-.rte-toolbar__color--highlight {
-  background: linear-gradient(135deg, transparent 46%, #fbcfe8 47% 54%, transparent 55%);
+.rte-color-palette__swatch:hover {
+  z-index: 1;
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 1px;
+  transform: scale(1.08);
+}
+
+.rte-color-palette__swatch[aria-pressed='true'] {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 1px;
+}
+
+.rte-color-palette__swatch:focus-visible {
+  outline: 2px solid var(--rte-focus);
+  outline-offset: 2px;
+}
+
+.rte-color-palette__custom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rte-border);
+  font-size: 13px;
+}
+
+.rte-color-palette__custom input {
+  width: 34px;
+  height: 28px;
+  padding: 2px;
+  background: var(--rte-surface);
+  border: 1px solid var(--rte-border);
+  border-radius: 5px;
+  cursor: pointer;
 }
 
 .rte-toolbar__separator {
@@ -171,12 +329,26 @@
   margin-bottom: 0;
 }
 
+.rte-prosemirror mark {
+  color: inherit;
+}
+
+.rte-prosemirror ol,
+.rte-prosemirror ul {
+  margin: 0 0 0.75em;
+  padding-inline-start: 1.75em;
+}
+
+.rte-prosemirror li + li {
+  margin-top: 0.2em;
+}
+
 .rte-prosemirror blockquote {
   margin: 1em 0;
   padding: 0.6em 1em;
   color: var(--rte-muted);
-  background: color-mix(in srgb, var(--rte-focus) 7%, var(--rte-surface));
-  border-inline-start: 4px solid var(--rte-focus);
+  background: color-mix(in srgb, var(--rte-text) 3%, var(--rte-surface));
+  border-inline-start: 4px solid var(--rte-border);
   border-radius: 0 6px 6px 0;
 }
 
@@ -186,6 +358,12 @@
 
 .rte-prosemirror blockquote > :last-child {
   margin-bottom: 0;
+}
+
+.rte-prosemirror hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--rte-border);
 }
 
 .rte-prosemirror:focus-visible {
@@ -203,5 +381,5 @@
 }
 
 .rte-prosemirror ::selection {
-  background: color-mix(in srgb, var(--rte-focus) 24%, transparent);
+  background: color-mix(in srgb, var(--rte-focus) 16%, transparent);
 }
