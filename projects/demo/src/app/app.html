@@ -1,36 +1,275 @@
-<main class="demo-page">
-  <header class="demo-header">
-    <p class="demo-eyebrow">CONTENT MANAGEMENT DEMO</p>
-    <h1>Rich Text Editor</h1>
-    <p class="demo-description">
-      Edit and format content, save it on demand, or let autosave persist changes after 1.2 seconds.
-    </p>
+<main class="demo-shell">
+  <header class="hero">
+    <div class="hero__copy">
+      <span class="hero__badge">Angular 21 · ProseMirror · Standalone component</span>
+      <h1>Rich Text Editor <span>playground</span></h1>
+      <p class="hero__lead">
+        A production-ready rich text editor for Angular with formatting, tables, links, images,
+        search, sanitization, persistence, accessibility, and a customizable toolbar.
+      </p>
+      <div class="hero__actions">
+        <a class="button button--primary" href="#playground">Try the editor</a>
+        <a class="button" href="#features">Explore features</a>
+      </div>
+    </div>
+    <dl class="hero__stats">
+      <div>
+        <dt>Toolbar features</dt>
+        <dd>27</dd>
+      </div>
+      <div>
+        <dt>Presets</dt>
+        <dd>4</dd>
+      </div>
+      <div>
+        <dt>Themes</dt>
+        <dd>2</dd>
+      </div>
+      <div>
+        <dt>Output formats</dt>
+        <dd>3</dd>
+      </div>
+    </dl>
   </header>
 
-  <section class="demo-editor">
-    <rte-rich-text-editor
-      [(value)]="content"
-      [config]="editorConfig"
-      (saveRequested)="onSaveRequested($event)"
-    />
-    <p class="demo-note">
-      Save emits HTML, JSON, text, counts, and a timestamp. Cancel restores the initial or most
-      recently saved content. The demo adapter keeps saves in memory only.
-    </p>
-    @if (latestSavePayload(); as saved) {
-      <details class="demo-output">
-        <summary>Latest save output</summary>
-        <h2>HTML</h2>
-        <pre>{{ saved.html }}</pre>
-        <h2>JSON document</h2>
-        <pre>{{ formatJson(saved.json) }}</pre>
-        <h2>Text</h2>
-        <pre>{{ saved.text }}</pre>
+  <section id="playground" class="workspace">
+    <div class="editor-card">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Live editor</p>
+          <h2>Write, format, and save</h2>
+        </div>
+        <button type="button" class="button button--small" (click)="resetContent()">
+          Reset sample
+        </button>
+      </div>
+
+      <rte-rich-text-editor
+        [(value)]="content"
+        [config]="editorConfig()"
+        (saveRequested)="onSaveRequested($event)"
+      />
+
+      <div class="editor-hints">
         <p>
-          {{ saved.wordCount }} words · {{ saved.characterCount }} characters · Saved
-          {{ saved.savedAt }}
+          Edit the document, then click <strong>Save</strong> or wait for autosave. Cancel restores
+          the last saved content. The demo adapter keeps saves in memory.
         </p>
-      </details>
-    }
+        <p class="editor-hints__shortcuts">
+          <kbd>Ctrl/⌘+B</kbd> bold · <kbd>Ctrl/⌘+I</kbd> italic · <kbd>Ctrl/⌘+Z</kbd> undo ·
+          <kbd>Ctrl/⌘+Shift+V</kbd> paste as plain text
+        </p>
+      </div>
+    </div>
+
+    <aside class="settings-card" aria-label="Editor configuration">
+      <p class="eyebrow">Configuration</p>
+      <h2>Try the presets</h2>
+
+      <div class="control">
+        <span class="control__label">Preset</span>
+        <div class="segmented" role="group" aria-label="Editor preset">
+          @for (preset of presets; track preset.value) {
+            <button
+              type="button"
+              [class.segmented__item--active]="this.preset() === preset.value"
+              [attr.aria-pressed]="this.preset() === preset.value"
+              (click)="setPreset(preset.value)"
+            >
+              {{ preset.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control">
+        <span class="control__label">Theme</span>
+        <div class="segmented" role="group" aria-label="Editor theme">
+          @for (theme of themes; track theme.value) {
+            <button
+              type="button"
+              [class.segmented__item--active]="this.theme() === theme.value"
+              [attr.aria-pressed]="this.theme() === theme.value"
+              (click)="setTheme(theme.value)"
+            >
+              {{ theme.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control">
+        <span class="control__label">Value output format</span>
+        <div class="segmented" role="group" aria-label="Value output format">
+          @for (format of formats; track format.value) {
+            <button
+              type="button"
+              [class.segmented__item--active]="outputFormat() === format.value"
+              [attr.aria-pressed]="outputFormat() === format.value"
+              (click)="setOutputFormat(format.value)"
+            >
+              {{ format.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="toggles">
+        <label class="toggle">
+          <input type="checkbox" [checked]="readOnly()" (change)="toggleReadOnly($event)" />
+          <span>
+            <strong>Read only</strong>
+            <small>Allow selection and copying without editing</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" [checked]="disabled()" (change)="toggleDisabled($event)" />
+          <span>
+            <strong>Disabled</strong>
+            <small>Disable editing and toolbar interaction</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" [checked]="showCounts()" (change)="toggleShowCounts($event)" />
+          <span>
+            <strong>Counts</strong>
+            <small>Show word and character counts</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" [checked]="useValidation()" (change)="toggleValidation($event)" />
+          <span>
+            <strong>Validation</strong>
+            <small>Require content and cap it at 1,500 characters</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" [checked]="autosave()" (change)="toggleAutosave($event)" />
+          <span>
+            <strong>Autosave</strong>
+            <small>Persist changes after 1.2 seconds of inactivity</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" [checked]="actionsEnabled()" (change)="toggleActions($event)" />
+          <span>
+            <strong>Footer actions</strong>
+            <small>Show Save and Cancel buttons</small>
+          </span>
+        </label>
+      </div>
+    </aside>
   </section>
+
+  <section class="output-card" aria-labelledby="output-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Integration output</p>
+        <h2 id="output-title">Latest save payload</h2>
+      </div>
+      <button
+        type="button"
+        class="button button--small"
+        [disabled]="!latestSavePayload()"
+        (click)="copyOutput()"
+      >
+        {{ copied() ? 'Copied!' : 'Copy output' }}
+      </button>
+    </div>
+
+    @if (latestSavePayload(); as saved) {
+      <div class="output-stats">
+        <div>
+          <span>Words</span>
+          <strong>{{ saved.wordCount }}</strong>
+        </div>
+        <div>
+          <span>Characters</span>
+          <strong>{{ saved.characterCount }}</strong>
+        </div>
+        <div>
+          <span>Saved at</span>
+          <strong>{{ formatTime(saved.savedAt) }}</strong>
+        </div>
+        <div>
+          <span>Save count</span>
+          <strong>{{ saveCount() }}</strong>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Saved output formats">
+        @for (tab of outputTabs; track tab.value) {
+          <button
+            type="button"
+            role="tab"
+            [class.tabs__item--active]="activeTab() === tab.value"
+            [attr.aria-selected]="activeTab() === tab.value"
+            (click)="setActiveTab(tab.value)"
+          >
+            {{ tab.label }}
+          </button>
+        }
+      </div>
+      <pre class="output-code">{{ outputText() }}</pre>
+    } @else {
+      <div class="output-empty">
+        <p>
+          No saves yet. Click <strong>Save</strong> or edit the document to trigger autosave and see
+          the full HTML, JSON document, plain text, and counts emitted by the editor.
+        </p>
+      </div>
+    }
+
+    <details class="live-value">
+      <summary>Current bound value ({{ outputFormat() }})</summary>
+      <pre class="output-code">{{ liveValue() }}</pre>
+    </details>
+  </section>
+
+  <section id="features" class="features">
+    <div class="section-heading section-heading--center">
+      <div>
+        <p class="eyebrow">Feature tour</p>
+        <h2>Everything in the box</h2>
+        <p class="section-heading__copy">
+          Toggle presets and settings above, then try each capability directly in the editor.
+        </p>
+      </div>
+    </div>
+    <div class="feature-grid">
+      @for (feature of featureCards; track feature.title) {
+        <article class="feature-card">
+          <span class="feature-card__icon" aria-hidden="true">{{ feature.icon }}</span>
+          <h3>{{ feature.title }}</h3>
+          <p>{{ feature.body }}</p>
+        </article>
+      }
+    </div>
+  </section>
+
+  <section class="code-card">
+    <div>
+      <p class="eyebrow">Quick start</p>
+      <h2>Drop it into any Angular app</h2>
+      <p>
+        Install the package, import the standalone <code>RichTextEditor</code> component, and bind
+        the <code>value</code> model. The full preset is enabled by default.
+      </p>
+    </div>
+    <pre class="code-sample"><code>import &#123; Component, signal &#125; from '&#64;angular/core';
+import &#123; RichTextEditor &#125; from 'rich-text-editor';
+
+&#64;Component(&#123;
+  selector: 'app-example',
+  imports: [RichTextEditor],
+  template: `&lt;rte-rich-text-editor [(value)]="content" /&gt;`,
+&#125;)
+export class Example &#123;
+  content = signal('&lt;p&gt;Hello world!&lt;/p&gt;');
+&#125;</code></pre>
+  </section>
+
+  <footer class="footer">
+    <p>Built with Angular and ProseMirror. Source on GitHub · MIT licensed.</p>
+  </footer>
 </main>
